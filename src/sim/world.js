@@ -207,7 +207,7 @@ export class World {
   /** Bytes of frame buffer per recorded frame at the current discretisation. */
   bytesPerFrame() {
     // 3-D frames carry a third coordinate, and their node count is the 3-D budget
-    if (this.is3D) return (QUALITY3[this.settings.quality] || QUALITY3.normal).budget * 18;
+    if (this.is3D) return (QUALITY3[this.settings.quality3 || this.settings.quality] || QUALITY3.normal).budget * 18;
     return QUALITY[this.settings.quality].budget * 14;
   }
 
@@ -782,7 +782,9 @@ export class World {
     // to last for the round to cross a few lattice spacings at its own speed.
     const vApproach = Math.max(this.projectile.speed || 0, 50);
     const quietGap = Math.max(4e-6, 3 * d.dx / vApproach);
-    const quiet = this.contactSeen && s.maxContactForce === 0 && s.brokenThisStep === 0
+    // armour layers resting against each other are in contact for ever and
+    // say nothing about the impact; only contact involving the projectile counts
+    const quiet = this.contactSeen && !(s.maxProjContact > 0) && s.brokenThisStep === 0
       && (this.simTime - (this.lastActivity ?? 0)) > quietGap;
     // WHEN THE RESOLVED WINDOW CLOSES
     //
@@ -875,7 +877,7 @@ export class World {
   maybeCoast() {
     const s = this.solver, d = this.domain;
     if (this.state === 'settle' || this.contactSeen) return 0;
-    if (s.maxContactForce > 0 || s.brokenThisStep > 0) return 0;
+    if (s.maxProjContact > 0 || s.brokenThisStep > 0) return 0;
 
     let vmax = 0, armKE = 0;
     for (let i = 0; i < d.n; i++) {
@@ -924,7 +926,12 @@ export class World {
 
   observeContact() {
     const s = this.solver, d = this.domain;
-    if (!s || !d || !(s.maxContactForce > 0 || s.brokenThisStep > 0)) return;
+    // FIRST CONTACT IS THE PROJECTILE'S. Two armour layers that touch without
+    // being bonded press on each other from the first step; counting that as
+    // contact started the stall clock while a 38 cm shell was still half a
+    // metre short of a belt with a teak backing, and the run ended before it
+    // arrived ("no penetration").
+    if (!s || !d || !(s.maxProjContact > 0 || s.brokenThisStep > 0)) return;
     this.lastActivity = this.simTime;
     if (this.contactSeen) return;
     this.contactSeen = true;
@@ -1833,7 +1840,10 @@ export class World {
     const p = this.projectile;
     if (!p || p.detonated || p.fuzeState !== 'armed') return;
     const delay = p.cfg.fuzeDelay ?? p.type.fuze?.delay ?? 0;
-    const left = delay - (this.simTime - (p.fuzeTimer ?? this.simTime));
+    // The fuze is only run while the continuum is resolved, so measure from
+    // the end of that window: that is where the burst left the simulation.
+    const tEnd = this.debrisStart > 0 ? Math.min(this.simTime, this.debrisStart) : this.simTime;
+    const left = delay - (tEnd - (p.fuzeTimer ?? tEnd));
     if (!(left > 0)) return;
     const st = this.stats;
     const v = st.atPerforation ? st.atPerforation.velocity : st.residualVelocity;

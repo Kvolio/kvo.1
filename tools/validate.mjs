@@ -74,7 +74,18 @@ function reference(a) {
   probe.setScene((() => { const s = new Scene(); s.setLayers([makeLayer({ material: 'rha', thickness: 0.1 })]); return s; })());
   probe.setProjectile(cfg);
   const d = probe.projectile.describe();
-  if (['ap', 'apc', 'apcbc', 'aphe', 'apcr'].includes(a.type)) {
+  if (a.type === 'apcr') {
+    // de Marre on the CORE: the light body is stripped at the face and does
+    // no work. With the whole round's mass on the core's diameter the
+    // correlation is applied outside its meaning (it read 315 mm for M93).
+    const core = probe.projectile.parts.find((p) => p.role === 1);
+    return {
+      model: 'de Marre (core)',
+      T: deMarreThickness({ velocity: probe.projectile.speed, diameter: d.penDiameter,
+        mass: core ? core.mass : probe.projectile.mass, obliquity: obl }),
+    };
+  }
+  if (['ap', 'apc', 'apbc', 'apcbc', 'aphe', 'sapc'].includes(a.type)) {
     return {
       model: 'de Marre',
       T: deMarreThickness({ velocity: probe.projectile.speed, diameter: d.penDiameter,

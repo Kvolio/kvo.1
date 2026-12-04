@@ -82,6 +82,7 @@ export class PDSolver3 {
     this.brokenThisStep = 0;
     this.totalBroken = 0;
     this.maxContactForce = 0;
+    this.maxProjContact = 0;
     this.computeForces();
     this.E0 = this.kinetic() + this.strainEnergy();
   }
@@ -373,7 +374,8 @@ export class PDSolver3 {
       const rx = d.rx, ry = d.ry, rz = d.rz, group = d.group, mask = this.contactMask;
       const deltaCut = d.delta + d.dx * 0.5, dc2 = deltaCut * deltaCut;
       const dC2 = dC * dC;
-      let maxF = 0, eCont = 0;
+      let maxF = 0, eCont = 0, maxP = 0;
+      const role = d.role;
       for (let q = 0; q < cn; q++) {
         const i = cs[q];
         const xi = px[i], yi = py[i], zi = pz[i];
@@ -407,6 +409,9 @@ export class PDSolver3 {
             let Fn = kC * pen;
             if (vn < 0) Fn += RAMP(pen, dC) * 2 * zetaC * Math.sqrt(kC * meff) * -vn;
             if (Fn > maxF) maxF = Fn;
+            // contact that involves the projectile (or its debris), as opposed to two
+            // armour layers resting against each other
+            if (Fn > maxP && (role[i] !== ROLE.ARMOUR || role[j] !== ROLE.ARMOUR)) maxP = Fn;
             let gx = -Fn * ex, gy = -Fn * ey, gz = -Fn * ez;      // force on i
             const tx = dvx - vn * ex, ty = dvy - vn * ey, tz = dvz - vn * ez;
             const vt = Math.sqrt(tx * tx + ty * ty + tz * tz);
@@ -423,7 +428,8 @@ export class PDSolver3 {
       }
       this.energy.contact += eCont;
       this.maxContactForce = maxF;
-    } else this.maxContactForce = 0;
+      this.maxProjContact = maxP;
+    } else { this.maxContactForce = 0; this.maxProjContact = 0; }
 
     const g = this.gravity, invVol = 1 / d.vol;
     for (let i = 0; i < n; i++) {

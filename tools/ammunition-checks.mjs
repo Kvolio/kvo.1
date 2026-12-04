@@ -196,10 +196,18 @@ test('contact-phase duration stops growing during debris playback and final repo
 });
 test('short contact pulses are latched before later solver steps clear them', () => {
   const w=new World(), {d,s}=contactFixture([8,4]);
-  w.domain=d;w.solver=s;w.simTime=1;s.maxContactForce=1;
-  w.observeContact();w.simTime=2;s.maxContactForce=0;w.observeContact();
+  w.domain=d;w.solver=s;w.simTime=1;s.maxContactForce=1;s.maxProjContact=1;
+  w.observeContact();w.simTime=2;s.maxContactForce=0;s.maxProjContact=0;w.observeContact();
   assert.equal(w.contactSeen,true);assert.equal(w.trueContactTime,1);assert.equal(w.lastActivity,1);
   assert.equal(w.log.entries.filter(e=>e.type==='first-contact').length,1);
+});
+test('armour layers resting against each other do not start the impact', () => {
+  // Two unbonded layers in contact push on each other from the first step.
+  // That used to start the contact clock while the round was still in flight.
+  const w=new World(), {d,s}=contactFixture([8,4]);
+  w.domain=d;w.solver=s;w.simTime=1;s.maxContactForce=5;s.maxProjContact=0;s.brokenThisStep=0;
+  w.observeContact();
+  assert.equal(w.contactSeen,false);assert.equal(w.log.has('first-contact'),false);
 });
 test('adaptive timestep changes do not change the elapsed interval retroactively', () => {
   const w=new World(), {d,s}=contactFixture([8,4]);

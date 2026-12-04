@@ -40,6 +40,9 @@ import { TUNE3 } from '../materials/tuning.js';
  * `rod`      target nodes across a long rod or sub-calibre core (snapped to a
  *            spacing at which the lattice represents a disc well)
  */
+/** 3-D resolution a device tier starts at: one step coarser than its 2-D one. */
+export const TIER_QUALITY3 = { high: 'normal', balanced: 'low', fallback: 'low' };
+
 export const QUALITY3 = {
   low: { budget: 12000, across: 7, rod: 3.91, stencil: 'm2', label: 'Low — fastest' },
   normal: { budget: 24000, across: 9, rod: 3.91, stencil: 'm2', label: 'Normal' },
@@ -90,7 +93,10 @@ export function heatSlug(p) {
 
 export function meshPlan3(w) {
   const p = w.projectile;
-  const q = QUALITY3[w.settings.quality] || QUALITY3.normal;
+  // the 3-D engine has its own resolution setting (a 3-D lattice costs dx^-4,
+  // so a phone runs it a step coarser than the slice); tools that set only
+  // `quality` get that
+  const q = QUALITY3[w.settings.quality3 || w.settings.quality] || QUALITY3.normal;
   const type = p.cfg.type;
   const cal = p.cfg.caliber ?? p.geom.refDiameter;
   const pen = p.geom.penDiameter;

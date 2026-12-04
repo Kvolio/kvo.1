@@ -69,8 +69,20 @@ export const TUNE = {
    */
   obliquity: 0,
 
-  /** Out-of-plane participation of a sloped layer: slab depth, and so mass and force capacity, scaled by sec(slope)^obliqueDepth. */
-  obliqueDepth: 1.0,
+  /**
+   * Out-of-plane participation of a sloped layer: slab depth, and so mass and
+   * force capacity, scaled by sec(slope)^obliqueDepth.
+   *
+   * At 1.0 (sec slope) the plate pushed back so hard that rounds which should
+   * bite were turned: the 8.8 cm KwK 43 shot and the 17-pdr APCBC both
+   * "ricocheted" off 80 mm and 60 mm at 55 deg, the 17-pdr APDS off 80 mm at
+   * 55, and the 8.8 cm KwK 36 off 50 mm at 60 - all well inside their
+   * capability and all perforated by the 3-D engine. At 0.5 all five
+   * perforate, while the 75/76 mm rounds, the KwK 36, the KwK 40 and the
+   * 17-pdr APCBC are still defeated by 80 mm at 55 deg (a Panther glacis),
+   * as they were in service. Level plates are unaffected (sec 0 = 1).
+   */
+  obliqueDepth: 0.5,
 
   /**
    * Half-width of the zone around the shot line in which armour may move, as a

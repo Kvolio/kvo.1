@@ -90,14 +90,28 @@ From that moment the impact is resolved at roughly 10⁻⁷ s per step.
 
 You can:
 
-- design layered armour arrays — thickness, material, slope, air gaps,
-  lamination, and 16 armour materials from RHA to boron carbide;
-- configure ten projectile types (AP, APC, APCBC, APHE, APCR, APDS, APFSDS,
-  HE, HEAT, HESH), each with its own cross-section, per-part materials and
-  fuzing;
+- run the impact on a **3-D peridynamic lattice** (the default: real
+  geometry, a shell is a body of revolution and a plug is held all round its
+  edge) or on a faster **2-D plane-strain slice**, and look at either in a
+  2-D section view or a 3-D view you can orbit, pinch-zoom and cut away;
+- use the **quick setup**: pick a target and a round, set the range (the
+  striking velocity and angle of fall come from a drag trajectory), turn the
+  target, choose the solver and the playback speed, and fire;
+- pick from **95 scenario presets** in groups — WW2 by nation, Cold War,
+  modern (notional arrays), light armour, battleships, cruisers and
+  destroyers — and **112 rounds** from 1936 to experimental 130, 140 and
+  152 mm guns, including battleship and cruiser shells;
+- design layered armour arrays — thickness, material, slope, curvature, air
+  gaps, lamination, reactive cassettes — from about 100 materials, including
+  the historical naval grades (Krupp cemented / Class A, Vickers hardened,
+  STS / Class B, Wotan hart);
+- configure thirteen projectile types (AP, APC, APBC, APCBC, APHE, SAP/CPC,
+  APCR, APDS, APHEDS, APFSDS, HE, HEAT, HESH), each with its own
+  cross-section, per-part materials and fuzing;
 - watch the projectile travel, contact, deform and erode in slow motion;
 - watch the plate crater, flow, bulge, crack, spall and open a channel;
-- place internal components and see which of them get hit;
+- place internal components — crew as life-size seated figures, ammunition
+  racks, powerpacks — and see which of them, and which part of them, get hit;
 - pause, step forward, step backward, scrub any recorded frame, and click any
   individual node to read its damage, plastic strain, temperature, stress and
   displacement;
@@ -188,11 +202,12 @@ recorded presentation, and sabot visibility. Add `?webgl1` or `?canvas2d` to
 select the fallback contexts. The projectile overlay itself uses Canvas 2D in
 all three modes.
 
-The ammunition picker has 39 entries. Twelve are explicitly marked **game
-approximation**: they provide sourced historical names with generic type
-settings, including generic calibre, mass and velocity. They are not service
-round specifications. See [the ammunition audit](docs/AMMUNITION-AUDIT.md) for
-the software findings and remaining model limitations.
+The ammunition picker has 112 entries in five groups (WW2, Cold War, modern,
+experimental, naval). Twelve carry identity references; those twelve used to
+be loaded with generic type settings and now carry their published calibre,
+mass and velocity. Rod and core dimensions of modern and experimental rounds
+are reconstructions, and the experimental rounds are marked **notional**. See
+[the ammunition audit](docs/AMMUNITION-AUDIT.md) and `docs/MODEL.md` §7b.
 
 ---
 
@@ -202,10 +217,12 @@ the software findings and remaining model limitations.
 
 - **Nothing here is validated against firing trials.** The material data are
   representative handbook values for a class of material.
-- The model is a **plane-strain 2-D section** with a single scalar correction
-  for out-of-plane confinement. Genuinely three-dimensional behaviour is not
-  captured.
-- Bond-based peridynamics is **locked to a Poisson ratio of 1/3**.
+- The default solver is a **3-D lattice** of half the problem, mirrored about
+  the shot plane; it is coarser than the 2-D slice at the same cost. The
+  **2-D slice** is a plane-strain section with calibrated corrections for
+  out-of-plane confinement and obliquity.
+- Bond-based peridynamics is **locked to a Poisson ratio of 1/3** in 2-D and
+  **1/4** in 3-D.
 - Bond failure uses the material's **measured failure strain**, not the
   classical fracture-energy critical stretch, because the latter is
   horizon-dependent and at practical lattice spacings makes every metal

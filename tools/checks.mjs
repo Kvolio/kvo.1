@@ -17,13 +17,18 @@ import { Scene, makeLayer, makeModule } from '../src/sim/scene.js';
 import { makeProjectileConfig } from '../src/sim/projectileTypes.js';
 import { PROJECTILE_TYPES, TYPE_ORDER } from '../src/sim/projectileTypes.js';
 import { PRESETS, PRESET_ORDER } from '../src/ui/presets.js';
-import { AMMO, AMMO_ORDER, ammoLabel } from '../src/ui/ammo.js';
+import { AMMO, AMMO_ORDER, AMMO_GROUPS, ammoGroupKey, ammoLabel } from '../src/ui/ammo.js';
 import { sandwichFlyerVelocity } from '../src/sim/era.js';
 import { lanzOdermatt, lanzOdermattFamily } from '../src/sim/analytics.js';
 import { FragmentSystem, clipLine, perforate } from '../src/sim/fragments.js';
 import { MATERIALS, ARMOUR_KEYS, PENETRATOR_KEYS, GROUPS, sampleGradient, describeMaterial,
   getMaterial, keysFor } from '../src/materials/database.js';
-import { BOND } from '../src/sim/pd/domain.js';
+import { BOND, ROLE } from '../src/sim/pd/domain.js';
+import { flightBody, strikingConditions } from '../src/sim/exterior.js';
+import { Projectile } from '../src/sim/projectile.js';
+import { partAt } from '../src/sim/modules.js';
+import { PRESET_GROUP_OF } from '../src/ui/presets.js';
+import { nameCalibre } from '../src/ui/ammo.js';
 
 let failures = 0;
 const pass = (m) => console.log(`  ok    ${m}`);
@@ -35,8 +40,9 @@ function check(cond, m) { (cond ? pass : fail)(m); return cond; }
 // truncation: an 88 mm APCBC against 70 mm at 60 deg was being scored at
 // frame 3000 while still moving. Runs exit the loop as soon as they are done,
 // so a generous cap costs time only where it is actually needed.
-function run({ type, proj = {}, layers, modules = [], quality = 'low', maxFrames = 9000 }) {
+function run({ type, proj = {}, layers, modules = [], quality = 'low', maxFrames = 9000, engine = '2d' }) {
   const w = new World();
+  w.setEngine(engine);
   w.settings.deterministic = true;
   w.settings.quality = quality;
   w.settings.recordFrames = false;
@@ -141,18 +147,25 @@ console.log('\n== the historic ammunition catalogue ==');
 {
   check(AMMO_ORDER.length === Object.keys(AMMO).length,
     `every round is in the ordering (${AMMO_ORDER.length} rounds)`);
+  // grouped by era (then experimental, then naval); within a group, dated
+  // entries oldest first and undated ones after them
   let ordered = true;
   for (let i = 1; i < AMMO_ORDER.length; i++) {
-    if ((AMMO[AMMO_ORDER[i]].year ?? Infinity) < (AMMO[AMMO_ORDER[i - 1]].year ?? Infinity)) ordered = false;
+    const a = AMMO_ORDER[i - 1], b = AMMO_ORDER[i];
+    const ga = AMMO_GROUPS.findIndex(([k]) => k === ammoGroupKey(a)), gb = AMMO_GROUPS.findIndex(([k]) => k === ammoGroupKey(b));
+    if (gb < ga) ordered = false;
+    if (ga === gb && (AMMO[b].year ?? Infinity) < (AMMO[a].year ?? Infinity)) ordered = false;
   }
-  check(ordered, 'dated entries read oldest first; entries without verified dates follow');
+  check(ordered, 'grouped by era, then experimental and naval; dated entries oldest first within a group');
 
   // Every entry must name a real projectile type and describe itself.
   let wellFormed = 0;
   for (const key of AMMO_ORDER) {
     const a = AMMO[key];
     const ok = !!PROJECTILE_TYPES[a.type] && typeof a.name === 'string' && a.name.length > 0
-      && (a.approximate ? a.sources?.length > 0 : typeof a.vehicle === 'string' && a.vehicle.length > 0 && Number.isFinite(a.year))
+      && typeof a.vehicle === 'string' && a.vehicle.length > 0
+      && (a.year === undefined || Number.isFinite(a.year))
+      && AMMO_GROUPS.some(([k]) => k === ammoGroupKey(key))
       && a.cfg && Number.isFinite(a.cfg.velocity)
       && a.cfg.velocity > 0 && Number.isFinite(a.cfg.caliber) && a.cfg.caliber > 0
       && ammoLabel(key).includes(a.name);
@@ -234,7 +247,8 @@ console.log('\n== curved plates ==');
   check(Math.abs(C.depthAt(C.frontX, 0)) < 1e-9 && Math.abs(C.depthAt(C.frontX + 0.1, 0) - 0.1) < 1e-9,
     'a convex plate measures depth radially: 0 on the front face, T on the back');
   cs.aimAt(-2, 0.30, 1, 0);
-  const want = -Math.asin(0.3 / 0.9) * 180 / Math.PI;
+  // high on a convex face the surface leans back: a positive slope
+  const want = Math.asin(0.3 / 0.9) * 180 / Math.PI;
   check(Math.abs(C.shotSlope - want) < 0.05,
     `a shot 300 mm high on R 0.9 m meets a ${Math.abs(C.shotSlope).toFixed(2)} deg face `
     + `(asin(0.3/0.9) = ${Math.abs(want).toFixed(2)})`);
@@ -969,6 +983,100 @@ for (const [name, r, thickness] of [
   check(past === r.stats.perforated,
     `${name}: depth ${(r.stats.maxDepth * 1000).toFixed(0)} mm vs ${(thickness * 1000).toFixed(0)} mm `
     + `-> past=${past}, perforated=${r.stats.perforated}`);
+}
+
+
+console.log('\n== obliquity: no ricochet where a round should get through ==');
+// The 2-D slice used to turn rounds that should bite (see TUNE.obliqueDepth).
+// Each pair below is a round well inside its capability on a sloped plate,
+// and one well outside it: the first must perforate, the second must not.
+{
+  const ammoRun = (key, mm, slope, engine) => {
+    const a = AMMO[key];
+    return run({ type: a.type, proj: { ...a.cfg, standoff: 1.0 }, engine,
+      layers: [{ material: 'rha', thickness: mm / 1000, slope, height: 2.0 }] });
+  };
+  for (const engine of ['2d', '3d']) {
+    for (const [key, mm, slope] of [['kwk43-pzgr39', 80, 55], ['17pdr-apcbc', 60, 55]]) {
+      const r = ammoRun(key, mm, slope, engine);
+      check(r.verdict.perforated && !r.verdict.ricochet,
+        `${engine}: ${AMMO[key].name} perforates ${mm} mm at ${slope} deg (${r.verdict.headline})`);
+    }
+    const r = ammoRun('m62-apcbc', 80, 55, engine);
+    check(!r.verdict.perforated, `${engine}: 76 mm M62 does not perforate 80 mm at 55 deg (${r.verdict.headline})`);
+  }
+}
+
+console.log('\n== the 3-D engine ==');
+{
+  // the meshed half carries half the round: reported masses are doubled back
+  const r = run({ type: 'apcbc', proj: { caliber: 0.088, mass: 10.2, velocity: 773, standoff: 0.6 },
+    layers: [{ material: 'rha', thickness: 0.10, height: 2.0 }], engine: '3d' });
+  const d = r.w.domain;
+  let pm = 0;
+  for (let i = 0; i < d.n; i++) if (d.role[i] !== ROLE.ARMOUR) pm += d.mass[i];
+  check(d.dim === 3 && d.sym === 2, `3-D lattice with mirror symmetry (dim ${d.dim}, sym ${d.sym})`);
+  check(Math.abs(pm * d.sym - 10.2) / 10.2 < 0.06 || r.stats.perforated,
+    `projectile mass in the lattice ${(pm * d.sym).toFixed(2)} kg of 10.2 kg (after the run)`);
+  // de Marre gives 124 mm for this round: it must get through 100 mm ...
+  check(r.verdict.perforated, `8.8 cm PzGr. 39 perforates 100 mm RHA in 3-D (${r.verdict.headline})`);
+  // ... and not 160 mm
+  const r2 = run({ type: 'apcbc', proj: { caliber: 0.088, mass: 10.2, velocity: 773, standoff: 0.6 },
+    layers: [{ material: 'rha', thickness: 0.16, height: 2.0 }], engine: '3d' });
+  check(!r2.verdict.perforated, `and does not perforate 160 mm (${r2.verdict.headline})`);
+  const e = r.w.solver.energyAudit();
+  check(Number.isFinite(e.drift) && Math.abs(e.drift) < 0.35, `energy closure ${(e.drift * 100).toFixed(1)} %`);
+  // chemical rounds run to completion on the 3-D lattice
+  for (const [type, mm] of [['he', 20], ['hesh', 60], ['heat', 150]]) {
+    try {
+      const rc = run({ type, proj: { standoff: type === 'heat' ? 0.15 : 0.6 }, engine: '3d',
+        layers: [{ material: 'rha', thickness: mm / 1000, height: 1.5 }] });
+      check(rc.w.state === 'done' && Number.isFinite(rc.stats.maxDepth) && rc.w.projectile.fuzeState === 'functioned',
+        `3-D ${type} vs ${mm} mm runs to completion (${rc.verdict.headline})`);
+    } catch (err) { fail(`3-D ${type}: threw — ${err.message}`); }
+  }
+}
+
+console.log('\n== exterior ballistics ==');
+{
+  const body = (key) => { const a = AMMO[key]; return [flightBody(new Projectile(makeProjectileConfig(a.type, a.cfg))), a.cfg.velocity]; };
+  const [b16, v16] = body('16in-mk8');
+  const s = strikingConditions(b16, v16, 18288);    // 20,000 yards
+  // US range table: 1,685 ft/s (514 m/s), 17.6 deg angle of fall
+  check(Math.abs(s.velocity - 514) / 514 < 0.06 && Math.abs(s.fall - 17.6) < 2.5,
+    `16-inch Mk 8 at 20,000 yd: ${s.velocity.toFixed(0)} m/s, ${s.fall.toFixed(1)} deg (table: 514 m/s, 17.6 deg)`);
+  const loss = (key) => { const [b, v] = body(key); return v - strikingConditions(b, v, 1000).velocity; };
+  const rod = loss('m829a1'), cap = loss('kwk36-pzgr39'), hvap = loss('m93-hvap');
+  check(rod < 80 && cap > rod && hvap > cap,
+    `velocity lost over 1 km: rod ${rod.toFixed(0)}, capped shell ${cap.toFixed(0)}, HVAP ${hvap.toFixed(0)} m/s`);
+  let mono = true, prev = Infinity;
+  for (const R of [0, 500, 1000, 2000, 3000]) { const v = strikingConditions(b16, v16, R).velocity; if (v > prev) mono = false; prev = v; }
+  check(mono, 'striking velocity falls with range');
+}
+
+console.log('\n== presets: components are clear of the armour ==');
+{
+  let bad = [];
+  for (const key of PRESET_ORDER) {
+    const p = PRESETS[key];
+    const sc = Scene.fromJSON(p.scene);
+    for (const m of sc.modules) {
+      let hit = false;
+      for (let i = 0; i <= 20 && !hit; i++) for (let j = 0; j <= 20 && !hit; j++) {
+        const x = m.x - m.w / 2 + (m.w * i) / 20, y = m.y - m.h / 2 + (m.h * j) / 20;
+        if (partAt(m, x, y, null) && sc.isSolid(x, y)) hit = true;
+      }
+      if (hit) bad.push(`${key}/${m.label || m.type}`);
+    }
+  }
+  check(bad.length === 0, `no component's shape overlaps a plate${bad.length ? ': ' + bad.join(', ') : ''}`);
+  const groups = new Set(PRESET_ORDER.map((k) => PRESET_GROUP_OF[k]));
+  check(PRESET_ORDER.length >= 90 && [...groups].some((g) => /^Naval/.test(g)),
+    `${PRESET_ORDER.length} presets in ${groups.size} groups, including naval`);
+  const crewSizes = PRESET_ORDER.flatMap((k) => PRESETS[k].scene.modules.filter((m) => m.type === 'crew'));
+  check(crewSizes.every((m) => m.w >= 0.69 && m.h >= 1.19), `all ${crewSizes.length} crew positions are life-size figures`);
+  const mism = AMMO_ORDER.filter((k) => { const c = nameCalibre(AMMO[k].name); return c && Math.abs(c - makeProjectileConfig(AMMO[k].type, AMMO[k].cfg).caliber) / c > 0.03; });
+  check(mism.length === 0, `every round's name matches its simulated calibre${mism.length ? ': ' + mism.join(', ') : ''}`);
 }
 
 console.log(`\n${failures === 0 ? 'all checks passed' : `${failures} CHECK(S) FAILED`}\n`);

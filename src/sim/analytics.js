@@ -257,9 +257,12 @@ export function analyticPanel({ projectile, scene, rha }) {
   });
 
   if (['ap', 'apc', 'apbc', 'apcbc', 'aphe', 'sapc', 'apcr', 'apheds'].includes(projectile.cfg.type)) {
+    // a composite round (APCR) penetrates with its core alone: the light
+    // body is stripped at the face
+    const core = projectile.cfg.type === 'apcr' ? projectile.parts.find((q) => q.role === 1) : null;
     const T = deMarreThickness({
       velocity: projectile.speed, diameter: d.penDiameter,
-      mass: projectile.mass, obliquity: obl,
+      mass: core ? core.mass : projectile.mass, obliquity: obl,
     });
     out.models.push({
       name: 'de Marre (empirical)',

@@ -157,9 +157,9 @@ export const AMMO = {
     note: 'Low velocity by 1944 standards. The cap is doing a lot of work here — compare with the uncapped 2-pdr on face-hardened plate.',
   },
   'br350a': {
-    name: '76 mm BR-350A', vehicle: 'T-34 (F-34 gun)', year: 1941, type: 'apc',
-    cfg: { caliber: 0.0762, mass: 6.3, velocity: 655, standoff: KE },
-    note: 'Blunt-capped Soviet shot. The blunt nose is why it bites at obliquity where a pointed shot would glance.',
+    name: '76 mm BR-350A APBC-HE', vehicle: 'T-34 (F-34 gun)', year: 1941, type: 'apbc',
+    cfg: { caliber: 0.0762, mass: 6.3, velocity: 655, fillFrac: 0.32, standoff: KE },
+    note: 'Blunt-headed shell under a ballistic cap, with a small charge and a base fuze. The blunt head is why it bites at obliquity where a pointed shot would glance. (It used to be modelled here as a soft-capped APC shot, which it was not.)',
   },
   'kwk36-pzgr39': {
     name: '8.8 cm PzGr. 39 (KwK 36)', vehicle: 'Tiger I', year: 1942, type: 'apcbc',
@@ -172,8 +172,8 @@ export const AMMO = {
     note: 'Same shell weight as the KwK 40 round, 145 m/s faster. Velocity, not mass, is what made the Panther gun.',
   },
   'br365': {
-    name: '85 mm BR-365', vehicle: 'T-34-85 / SU-85', year: 1943, type: 'apcbc',
-    cfg: { caliber: 0.085, mass: 9.2, velocity: 792, standoff: KE },
+    name: '85 mm BR-365 APBC-HE', vehicle: 'T-34-85 / SU-85', year: 1943, type: 'apbc',
+    cfg: { caliber: 0.085, mass: 9.2, velocity: 792, fillFrac: 0.28, standoff: KE },
     note: 'The round that let a T-34 fight a Panther frontally, if not comfortably.',
   },
   'm62-apcbc': {
@@ -237,9 +237,9 @@ export const AMMO = {
     note: 'The 12.8 cm high-explosive shell, about 3.7 kg of filler as drawn here. Against a thin plate it blows a hole; against a heavy tank’s front it does not, which is why the armour-piercing round existed.',
   },
   'br471': {
-    name: '122 mm BR-471', vehicle: 'IS-2', year: 1944, type: 'apcbc',
-    cfg: { caliber: 0.122, mass: 25.0, velocity: 795, standoff: 1.8 },
-    note: '25 kg of shot. Its virtue is momentum rather than velocity: it defeats armour by breaking it up as much as by piercing it.',
+    name: '122 mm BR-471 APHE', vehicle: 'IS-2', year: 1944, type: 'aphe',
+    cfg: { caliber: 0.122, mass: 25.0, velocity: 795, capFrac: 0, fillFrac: 0.24, noseFrac: 0.4, standoff: 1.8 },
+    note: '25 kg of sharp-nosed, uncapped shell. Its virtue is momentum rather than velocity: it defeats armour by breaking it up as much as by piercing it. The blunt BR-471B replaced it.',
   },
 
   // -------------------------------------------------------- Cold War, 1950-79

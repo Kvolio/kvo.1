@@ -20,7 +20,7 @@ import { PROJECTILE_TYPES, TYPE_ORDER, makeProjectileConfig } from '../sim/proje
 import { Scene, makeLayer, makeModule, expandEra, MODULE_TYPES } from '../sim/scene.js';
 import { CONSEQUENCE } from '../sim/internals.js';
 import { QUALITY } from '../sim/world.js';
-import { QUALITY3 } from '../sim/world3.js';
+import { QUALITY3, TIER_QUALITY3 } from '../sim/world3.js';
 import { FIELD_MODES, RAMP_DAMAGE, RAMP_PLASTIC, RAMP_TEMP, RAMP_VELOCITY, RAMP_STRESS, rgb } from '../render/palette.js';
 import * as U from '../core/units.js';
 import { ROLE } from '../sim/pd/domain.js';
@@ -314,13 +314,9 @@ export class App {
       const fixedShot = !!(q.target && PRESETS[q.target]?.shot && Object.keys(PRESETS[q.target].shot).length);
       if (q.range > 0 && sc.reachable && !fixedShot) {
         cfg.velocity = Math.round(sc.velocity);
-        // FALLING SHOT. The naval belts are drawn the way they stand (top
-        // outboard, toward the shooter), so the shell comes in falling. The
-        // vehicle plates are drawn as the mirror image of the real plate
-        // (see Scene: slope), so the shot is mirrored too: rising by the angle
-        // of fall meets them exactly as a falling shot meets the real one.
-        const naval = /^Naval/.test(PRESET_GROUP_OF[q.target] || '');
-        cfg.attack = (cfg.attack || 0) + (naval ? -sc.fall : sc.fall);
+        // a falling shot: it meets a glacis (top leaning away) more squarely
+        // and an outward-inclined belt more obliquely
+        cfg.attack = (cfg.attack || 0) - sc.fall;
       }
       w.setProjectile(cfg);
       this.quickSig = JSON.stringify(w.projectileCfg);
@@ -485,6 +481,7 @@ export class App {
         (v) => {
           w.governor.setTier(v);
           w.settings.quality = TIERS[v].quality;
+          w.settings.quality3 = TIER_QUALITY3[v] || 'low';
           this.renderer.setPixelRatio(w.governor.pixelRatio());
           this.refreshLeft();
         },
@@ -511,9 +508,10 @@ export class App {
         + 'calibrated factors rather than simulated. Either solver can be looked at in the 2D section or the 3D view.'));
 
     const QT = w.is3D ? QUALITY3 : QUALITY;
+    const qKey = w.is3D ? 'quality3' : 'quality';
     p.body.appendChild(row('Discretisation', select(
       Object.keys(QT).map((k) => ({ value: k, label: QT[k].label })),
-      w.settings.quality, (v) => { w.settings.quality = v; this.refreshRight(); },
+      w.settings[qKey] || w.settings.quality, (v) => { w.settings[qKey] = v; this.refreshRight(); },
     )));
 
     // PLAYBACK PRESETS. One tap sets how slowly the impact plays and how
@@ -915,7 +913,8 @@ export class App {
     });
     p.body.appendChild(el('button', {
       class: 'mini',
-      onclick: () => { sc.modules.push(makeModule({ x: 0.5 + sc.depth, y: 0, type: 'crew' })); changed(); },
+      // a crew position is a life-size seated figure (0.70 x 1.20 m)
+      onclick: () => { sc.modules.push(makeModule({ x: 0.75 + sc.depth, y: -0.2, w: 0.7, h: 1.2, type: 'crew' })); changed(); },
     }, '+ Component'));
     p.body.appendChild(el('div', { class: 'hint' },
       'Components are resolved analytically: a striker must beat the casing (plugging-work model), '
@@ -1398,6 +1397,7 @@ export class App {
     $('btnCut').style.display = v === '3d' ? '' : 'none';
     $('btnCut').classList.toggle('on', !!(this.r3 && this.r3.opts.whole));
     $('btnCut').title = this.r3 && this.r3.opts.whole ? 'Showing the whole object — tap for cutaway' : 'Cutaway — tap to show the whole object';
+    $('btnCut').textContent = this.r3 && this.r3.opts.whole ? 'Whole' : 'Cut';
     const hint = $('viewhint');
     if (v === '3d') {
       const eng = this.world.is3D ? '' : ' · 2D engine: one layer of nodes';

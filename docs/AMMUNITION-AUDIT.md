@@ -83,10 +83,18 @@ the repository's browser fixtures rather than claiming a sealed adapter run.
 ## Catalog provenance and compatibility
 
 The 27 existing preset identifiers and their configuration values are retained.
-Twelve additions provide historical names with **generic type defaults**, not
-reconstructed performance data. The picker explicitly identifies them as game
-approximations and shows source links. Dates and vehicle associations are omitted
-where they have not been verified. Undated entries follow the dated list.
+Twelve additions provided historical names with **generic type defaults**, not
+reconstructed performance data.
+
+**Revised December 2026.** Generic defaults made those twelve wrong in a way
+the name advertised: the "37 mm M51 APC" was simulated as a 6.8 kg, 75 mm
+shell, "120 mm L31A7 HESH" and "90 mm M304 HVAP" at 105 mm and 76 mm. They
+now carry their published calibre, mass and muzzle velocity (still with the
+identity references below, which do not validate penetration), BR-350B and
+BR-471B use the blunt-headed APBC type and BR-365K an uncapped APHE, and the
+regression suite fails if any round's simulated calibre differs from the
+calibre in its name. They are grouped by era with the rest of the catalogue;
+dates are still omitted where not verified.
 
 The optional `approximate` and `sources` catalog fields do not change the
 saved-scenario format. Selecting an entry still changes only the projectile.

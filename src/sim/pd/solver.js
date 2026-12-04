@@ -169,6 +169,7 @@ export class PDSolver {
     this.brokenThisStep = 0;
     this.totalBroken = 0;
     this.maxContactForce = 0;
+    this.maxProjContact = 0;
     this.computeForces();
     this.E0 = this.kinetic() + this.strainEnergy();
   }
@@ -537,6 +538,8 @@ export class PDSolver {
       const near = this.near;
       const deltaCut = d.delta + d.dx * 0.5;
       let maxF = 0;
+      let maxP = 0;
+      const role = d.role;
       for (let q = 0; q < cn; q++) {
         const i = cs[q];
         const cnt = this.grid.query(px[i], py[i], dC, near);
@@ -562,6 +565,9 @@ export class PDSolver {
           let Fn = kC * pen;
           if (vn < 0) Fn += RAMP(pen, dC) * 2 * zetaC * Math.sqrt(kC * meff) * -vn;
           if (Fn > maxF) maxF = Fn;
+          // contact that involves the projectile (or its debris), as opposed to two
+          // armour layers resting against each other
+          if (Fn > maxP && (role[i] !== ROLE.ARMOUR || role[j] !== ROLE.ARMOUR)) maxP = Fn;
           fx[i] -= Fn * ex; fy[i] -= Fn * ey;
           fx[j] += Fn * ex; fy[j] += Fn * ey;
           const vtx = dvx - vn * ex, vty = dvy - vn * ey;
@@ -576,7 +582,8 @@ export class PDSolver {
         }
       }
       this.maxContactForce = maxF;
-    } else this.maxContactForce = 0;
+      this.maxProjContact = maxP;
+    } else { this.maxContactForce = 0; this.maxProjContact = 0; }
 
     // --------------------------------------------------------- body forces
     const g = this.gravity;

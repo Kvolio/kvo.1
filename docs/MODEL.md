@@ -14,8 +14,9 @@ Treat every number as the output of a transparent model, not as a measurement.
 
 ## 1. What is actually simulated
 
-The core is a **bond-based peridynamic continuum solver** running on a
-plane-strain cross-section of the target and the projectile. Both bodies are
+The core is a **bond-based peridynamic continuum solver**. It runs either on
+a **three-dimensional lattice** (the default; §1a) or on a **plane-strain
+cross-section** of the target and the projectile (the 2-D slice, §2). Both bodies are
 discretised into nodes connected by bonds; the bonds carry an
 elastic–perfectly-plastic force with rate hardening, adiabatic thermal
 softening, and a failure criterion. Everything the user sees — crater growth,
@@ -41,6 +42,43 @@ singularities that need remeshing or element deletion.
 - Johnson, G.R. & Cook, W.H. (1983). *A constitutive model and data for metals
   subjected to large strains, high strain rates and high temperatures.* Proc.
   7th Int. Symp. Ballistics.
+
+---
+
+## 1a. Two engines: the 3-D lattice and the 2-D slice
+
+The same constitutive model (§3) runs on two lattices. The user chooses the
+solver (Setup → Run → Solver, or the quick setup) and, independently, how to
+look at the result: the 2-D section view or a 3-D perspective view with an
+orbit camera. Either solver can be looked at either way; a 2-D run seen in 3-D
+is drawn as what it is, a single layer of nodes.
+
+**3-D lattice (default).** A cubic lattice with a fixed 32-neighbour bond
+stencil whose per-shell weights are chosen so the lattice is elastically
+isotropic (C11 = 3 C12, the bond-based value). Only the half of the problem
+with z > 0 is meshed: the shot line lies in the symmetry plane z = 0, bonds
+that cross it act on mirror images, and every reported mass, momentum and
+energy is doubled back. A shell is a body of revolution with its real mass
+(no slab factors), a plug is held all round its edge, a plate bends as a
+plate, and none of the slice's out-of-plane corrections (§2.3, §3.6, §3.6a)
+apply. Only one constant is fitted: the bond failure stretch of metals,
+`TUNE3.failMetal` = 1.5× the handbook elongation, set against de Marre on the
+8.8 cm PzGr. 39 (124 mm). Cost goes as dx⁻⁴, so the 3-D lattice is coarser
+than the slice for the same node budget: 7–14 nodes across a full-calibre
+body, 4–6 across a long rod (`QUALITY3` in `sim/world3.js`).
+
+Chemical-energy rounds use the same loading models as the slice (§5.2, §5.3)
+with their geometry made three-dimensional: the casing is driven radially in
+all three directions, a blast loads a disc (not a strip) of the plate and so
+needs none of the slice's strip-to-disc reduction, a reactive cassette fires
+column by column over the plate's area, and a shaped-charge liner is meshed
+already collapsed onto its axis (a cone of lattice nodes converged onto a line
+collides and scatters instead of forming a jet). These are not separately
+calibrated in 3-D; see §7b.
+
+**2-D slice.** A plane-strain section, finer and several times faster, with
+calibrated out-of-plane factors (§2.3–§3.6a). Its obliquity treatment was
+revised in December 2026 (§7b).
 
 ---
 
@@ -1136,6 +1174,147 @@ ricochet, and the label overstates what happened.
 
 ---
 
+## 7b. December 2026: the 3-D engine, obliquity and the catalogue
+
+### Spurious ricochets in the 2-D slice — fixed
+
+A battery of shots that should perforate (well inside the round's capability
+on a sloped plate) and shots that should not, run on both engines:
+
+| round | plate | should | 2-D before | 2-D now | 3-D |
+|---|---|---|---|---|---|
+| 8.8 cm KwK 36 PzGr. 39 | 60 mm at 45° | perforate | perforates | perforates | perforates |
+| 8.8 cm KwK 36 PzGr. 39 | 50 mm at 60° | marginal | ricochet | perforates | perforates |
+| 8.8 cm KwK 43 PzGr. 39/43 | 80 mm at 55° | perforate | **ricochet** | perforates | perforates |
+| 17-pdr APCBC | 60 mm at 55° | perforate | **ricochet** | perforates | perforates |
+| 17-pdr APDS | 80 mm at 55° | perforate | **ricochet** | perforates | perforates |
+| 76 mm BR-350B | 45 mm at 55° | marginal | ricochet | perforates | perforates |
+| 75 mm M61, 76 mm M62, BR-350A, KwK 36, KwK 40, 17-pdr APCBC | 80 mm at 55° (Panther glacis) | be defeated | defeated | defeated | defeated |
+| 3BM42, M829A1 | 80 mm at 68°, 150 mm at 60° | perforate | perforate | perforate | perforate |
+
+The cause was the slice's obliquity closure: a sloped layer's out-of-plane
+depth was scaled by sec(slope), and at 55° the plate pushed back hard enough
+to turn rounds that should bite. `TUNE.obliqueDepth` is now 0.5 (√sec); every
+case above comes out as it should. A level plate is unaffected. The 3-D engine
+needs no closure and got every case right as built.
+
+### The 3-D engine against the references (quality Low)
+
+Bisected ballistic limits at normal incidence, quality Low (`node tools/validate.mjs --engine 3d <keys>`); bisection resolution about ±6 %.
+
+| round | type | v m/s | 3-D sim mm | reference mm | sim/ref | reference |
+|---|---|---|---|---|---|---|
+| 2-pdr AP | AP | 792 | 80 | 60 | 1.34 | de Marre |
+| 5 cm PzGr. 39 (KwK 39) | APCBC | 835 | 83 | 81 | 1.02 | de Marre |
+| 75 mm M61 | APCBC | 618 | 87 | 80 | 1.10 | de Marre |
+| 76 mm BR-350A | APBC-HE | 655 | 88 | 81 | 1.10 | de Marre |
+| 17-pdr | APCBC | 884 | 148 | 142 | 1.05 | de Marre |
+| 7.5 cm PzGr. 39/42 (KwK 42) | APCBC | 935 | 140 | 144 | 0.97 | de Marre |
+| 8.8 cm PzGr. 39 (KwK 36) | APCBC | 773 | 125 | 124 | 1.01 | de Marre |
+| 8.8 cm PzGr. 39/43 (KwK 43) | APCBC | 1000 | 166 | 178 | 0.93 | de Marre |
+| 122 mm BR-471 | APHE, uncapped | 795 | 199 | 172 | 1.16 | de Marre |
+| 12.8 cm PzGr. 43 | APCBC | 920 | 229 | 220 | 1.04 | de Marre |
+| 76 mm M93 HVAP | APCR | 1036 | 165 | 176 | 0.93 | de Marre on the core |
+| 125 mm 3BM15 | APFSDS | 1780 | 378 | 426 | 0.89 | Lanz–Odermatt |
+ROD_ROWS
+Full-calibre shot lands at 0.93–1.16 of de Marre from 50 to 128 mm, against
+0.82–0.86 on the slice; long rods at about 0.9 of Lanz–Odermatt, against
+1.24–1.47 on the slice. The 2-pdr is the outlier at 1.34; de Marre is known to
+under-rate small-calibre shot (British figures for this round at the muzzle
+are about 70–75 mm, which would put the simulation at ~1.1). No constant was
+changed to obtain these: the only fitted 3-D constant is still the failure
+stretch set on the 8.8 cm PzGr. 39.
+
+### Chemical-energy rounds in 3-D — not calibrated
+
+The blast, jet and reactive-cassette models are the slice's (§5.1a–§5.3)
+made three-dimensional, not re-fitted, and at the spacings a phone can afford
+they are resolution-limited:
+
+- **HESH and HE.** A blast loads a disc a calibre or two across, so the
+  meshed plate is wide and the lattice coarse: 15 mm spacing, eight nodes
+  through a 120 mm plate, at Low. The shear band round the loaded disc is then
+  a lattice spacing wide and takes too little work to tear, and the 105 mm
+  HESH round punches a ~200 mm plug out of 120 mm RHA where a real round tears
+  off a scab without holing the plate. The slice errs the other way (it dishes
+  the same plate 49 mm and throws almost no scab). Against 60 mm both engines
+  breach it, and against 200 mm both only dish it. Read blast results in
+  either engine as qualitative.
+- **HEAT.** With the liner meshed already collapsed (above), the default
+  100 mm round's jet penetrates about 230–260 mm of RHA in 3-D, the same at
+  High and Ultra, against about 350 mm in the slice. Both are an imposed
+  formation (§5.3), not a simulated collapse, and neither is calibrated
+  against a firing; the 3-D figure is the lower of the two.
+- **ERA** fires column by column over the cassette's area, as in the slice;
+  its effect on rods and jets has not been re-measured in 3-D.
+
+### Rounds that were modelled as the wrong thing
+
+- **Twelve catalogue designations** (37 mm M51, 75 mm M72 and M48, 76 mm
+  M42A1, 90 mm M71 and M304, BR-350B, BR-365K, BR-471B, L35, L31A7, L52) were
+  loaded with the generic defaults of their type whatever their name said: the
+  "37 mm" round was a 6.8 kg, 75 mm shell, the "120 mm" HESH a 105 mm one.
+  They now carry their published calibre, mass and muzzle velocity, and a
+  check fails if any round's simulated calibre differs from the calibre in its
+  name.
+- **BR-350A and BR-365** were soft-capped APC/APCBC; they are blunt-headed
+  APBC-HE (now type `apbc`). **BR-471** was capped; it is a sharp-nosed,
+  uncapped APHE (BR-471B is the blunt one).
+- **APCR reference.** The de Marre cross-check for APCR used the whole
+  round's mass on the core's diameter (315 mm for M93 HVAP); it now uses the
+  core's own mass (≈184 mm), since the light body is stripped at the face.
+
+### New round types
+
+- **APBC / APBC-HE** (`apbc`): a blunt, flattened head under a windscreen,
+  with an optional small charge and base fuze (filler fraction 0 = solid
+  shot). The blunt head turns into a sloped plate rather than glancing.
+- **SAP / CPC** (`sapc`): the naval "common" shell — capped, thinner-walled
+  and with a larger charge than AP.
+- **APHEDS** (`apheds`, notional): a capped sub-calibre APHE shell in a
+  discarding sabot. No service round of exactly this layout is documented.
+- **APHE** may now be uncapped (`capFrac` 0), as many Soviet and early-war
+  shells were.
+
+### Range and striking conditions
+
+The quick setup turns a range into a striking velocity and an angle of fall
+(`sim/exterior.js`): a point mass under gravity and quadratic drag with a
+constant drag coefficient per type, in an exponential atmosphere, at the
+lower of the two elevations that reach the range. The 16-inch Mk 8 at 20,000
+yards comes out at about 525 m/s and 17° against the US range table's 514 m/s
+and 17.6°; over 1 km a long rod loses ~25–50 m/s, a capped shell ~70–80 and a
+light HVAP body ~150–220. A constant Cd ignores the rise near Mach 1, yaw,
+wind and the earth's rotation. A target turned sideways combines each plate's
+slope with the turn (cos θ = cos slope · cos turn) and lengthens air gaps by
+1/cos turn.
+
+**Slope convention — corrected.** The code had always built a positive slope
+with the plate's top leaning *toward* the shooter, while its own comment said
+the opposite, so every glacis preset was drawn as the mirror image of the real
+plate. For a level shot a plate and its mirror image are the same problem and
+the results were unaffected, but the 3-D view showed it plainly, and a falling
+shell (from the range setting) met a glacis more obliquely instead of more
+squarely. A positive slope now leans the top *away* from the shooter, as a
+glacis does; the outward-inclined battleship belts (Iowa, Yamato, Hood and the
+cruisers) have negative slopes, top outboard. Scenario files saved earlier
+load mirrored, with the same result for a level shot.
+
+### Naval targets and fuzes
+
+Battleship and cruiser belts, turret faces and decks are in their own preset
+groups, with the historical armour grades (Krupp cemented / Class A, Vickers
+hardened, STS / Class B, Wotan hart, NVNC, HT construction steel, teak
+backing). Their properties are class-representative (grade C): naval plate was
+accepted on ballistic limits against a reference shell, not on the tensile
+data a continuum model wants. Naval base fuzes run for 10–40 ms (the Type 91's
+for 400 ms) and the resolved window is a few milliseconds, so a shell that is
+still armed at the end gets a log entry saying where it would burst — usually
+metres beyond the plate — instead of a simulated burst. Plates hundreds of
+millimetres thick are meshed at the same node budget as tank armour, so they
+are resolved about as finely in calibres; the lattice does not know that very
+thick plates of the period were of lower quality than thin ones.
+
 ## 7a. Accuracy against independent references (audit, November 2026)
 
 Every number below is a **bisected ballistic limit** at normal incidence,
@@ -1257,6 +1436,10 @@ Cast and aluminium sit in band at the shared setting, so the shared exponent
 was left alone.
 
 ### Open items, in priority order
+
+*(Status at the November audit; see §7b for what changed in December. The 3-D
+engine addresses items 1 and 8 by construction: no plane-strain plug support
+and no out-of-plane closure.)*
 
 1. **Thick-plate rear face under a rod** (above). Still the largest accuracy
    error: 1.24–1.47× on the long rods after confining the rod softening to the

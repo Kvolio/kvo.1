@@ -14,6 +14,7 @@
  */
 
 import { World, QUALITY } from './sim/world.js';
+import { TIER_QUALITY3 } from './sim/world3.js';
 import { Scene } from './sim/scene.js';
 import { Camera } from './render/camera.js';
 import { Renderer } from './render/renderer.js';
@@ -46,6 +47,7 @@ const renderer3 = new Renderer3(document.getElementById('viewport3d'),
 // Discretisation control does. Nothing about the physics differs between
 // tiers - a coarser lattice resolves less detail, it does not simulate less.
 world.settings.quality = device.tierSpec.quality;
+world.settings.quality3 = TIER_QUALITY3[device.tier] || 'low';
 world.settings.deviceTier = device.tier;
 world.recorder.setCapacity(device.tier === 'high' ? 480 : device.tier === 'balanced' ? 360 : 240);
 renderer.setPixelRatio(governor.pixelRatio());
@@ -70,6 +72,7 @@ world.setProjectile(makeProjectileConfig(p0.projectile.type, p0.projectile));
 
 // a tier change between shots also changes the recorder's memory footprint
 world.bus.on('tier-changed', ({ tier }) => {
+  world.settings.quality3 = TIER_QUALITY3[tier] || 'low';
   renderer.setPixelRatio(governor.pixelRatio());
   renderer3.setPixelRatio(governor.pixelRatio());
   world.recorder.setCapacity(tier === 'high' ? 480 : tier === 'balanced' ? 360 : 240);

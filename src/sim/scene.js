@@ -27,11 +27,12 @@ export function makeLayer(o = {}) {
     label: '',
     material: 'rha',
     thickness: 0.100,     // m (plate normal thickness)
-    // deg from vertical. +ve turns the face DOWN: the top leans toward the
-    // shooter (the plate normal into the armour points up and away). That is
-    // how an outward-inclined battleship belt sits; a tank glacis, whose top
-    // leans away, is its mirror image about the shot line. For a level shot
-    // the two are the same problem; only a falling shot tells them apart.
+    // deg from vertical. +ve leans the top AWAY from the shooter, as a tank
+    // glacis does (the plate normal into the armour points away and down);
+    // -ve leans it toward the shooter, as an outward-inclined battleship belt
+    // does. For a level shot the two are mirror images and give the same
+    // result; a falling shot meets the first more squarely and the second
+    // more obliquely.
     slope: 0,
     gap: 0,               // m of air in front of this layer
     height: 1.4,          // m of plate modelled in the cross-section
@@ -151,7 +152,8 @@ export class Scene {
     for (const L of this.layers) {
       if (!L.enabled) { L.poly = null; continue; }
       x += L.gap;
-      const th = L.slope * DEG;
+      // +slope leans the top away from the shooter (see makeLayer)
+      const th = -L.slope * DEG;
       const nx = Math.cos(th), ny = Math.sin(th);
       const tx = -Math.sin(th), ty = Math.cos(th);
       let los = L.thickness / Math.max(0.15, Math.cos(th));
@@ -257,7 +259,8 @@ export class Scene {
       const nx = (-sgn * best.px) / len, ny = (-sgn * best.py) / len;
       L.normal = [nx, ny];
       L.tangent = [-ny, nx];
-      L.shotSlope = Math.atan2(ny, nx) / DEG;
+      // in the same sense as `slope`: positive when the local face leans back
+      L.shotSlope = -Math.atan2(ny, nx) / DEG;
       L.shotPoint = [cx + best.px, cy + best.py];
     }
   }
