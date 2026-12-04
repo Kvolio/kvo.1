@@ -256,7 +256,7 @@ export function analyticPanel({ projectile, scene, rha }) {
     note: 'P/L = sqrt(rho_p / rho_t); strengthless upper bound',
   });
 
-  if (['ap', 'apc', 'apcbc', 'aphe', 'apcr'].includes(projectile.cfg.type)) {
+  if (['ap', 'apc', 'apbc', 'apcbc', 'aphe', 'sapc', 'apcr', 'apheds'].includes(projectile.cfg.type)) {
     const T = deMarreThickness({
       velocity: projectile.speed, diameter: d.penDiameter,
       mass: projectile.mass, obliquity: obl,

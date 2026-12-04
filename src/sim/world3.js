@@ -49,6 +49,45 @@ export const QUALITY3 = {
 
 const SUBCAL = new Set(['apfsds', 'apds', 'apheds']);
 
+/**
+ * The shaped-charge liner as the 3-D lattice meshes it: already collapsed
+ * onto the axis, as a solid rod with the liner's own mass spanning the
+ * liner's axial extent. Converging a cone of nodes onto a line on a lattice
+ * does not form a jet, it makes the nodes collide and scatter. The formation
+ * is an imposed model either way (see World.formJet); this only changes the
+ * shape it is imposed on.
+ */
+export function heatSlug(p) {
+  const part = p.meshParts().find((q) => q.role === 2 && /liner/.test(q.label));
+  if (!part) return null;
+  // the section's upper half (y >= 0), clipped
+  const src = part.poly, up = [];
+  const m = src.length / 2;
+  let x0 = Infinity, x1 = -Infinity;
+  for (let k = 0; k < m; k++) {
+    const xa = src[2 * k], ya = src[2 * k + 1];
+    const xb = src[(2 * k + 2) % src.length], yb = src[(2 * k + 3) % src.length];
+    x0 = Math.min(x0, xa); x1 = Math.max(x1, xa);
+    if (ya >= 0) up.push(xa, ya);
+    if ((ya >= 0) !== (yb >= 0)) { const t = ya / (ya - yb); up.push(xa + t * (xb - xa), 0); }
+  }
+  // Pappus: the revolved volume is 2 pi times the half-section's first
+  // moment about the axis, integral y dA = sum (xa - xb)(ya^2 + ya yb + yb^2) / 6
+  let mom = 0;
+  for (let k = 0, n = up.length / 2; k < n; k++) {
+    const xa = up[2 * k], ya = up[2 * k + 1];
+    const xb = up[(2 * k + 2) % up.length], yb = up[(2 * k + 3) % up.length];
+    mom += (xa - xb) * (ya * ya + ya * yb + yb * yb) / 6;
+  }
+  const vol = 2 * Math.PI * Math.abs(mom);
+  const len = Math.max(x1 - x0, 1e-4);
+  const r = Math.sqrt(vol / (Math.PI * len));
+  return {
+    part, r, d: 2 * r, len,
+    poly: Float64Array.from([x0, -r, x1, -r, x1, r, x0, r]),
+  };
+}
+
 export function meshPlan3(w) {
   const p = w.projectile;
   const q = QUALITY3[w.settings.quality] || QUALITY3.normal;
@@ -61,9 +100,10 @@ export function meshPlan3(w) {
 
   let refD, across, plateHalf, snap = false;
   if (type === 'heat') {
-    // the jet and its hole are a small fraction of the charge diameter
-    refD = cal / 6;
-    across = q.rod;
+    // the collapsed liner (heatSlug) and the hole its jet cuts
+    const slug = heatSlug(p);
+    refD = slug ? slug.d : cal / 6;
+    across = q.rod; snap = true;
     plateHalf = Math.max(0.42 * cal, 3 * refD);
   } else if (w.isBlast()) {
     refD = cal;
@@ -87,6 +127,7 @@ export function meshPlan3(w) {
 
 /** Largest radius of anything in the projectile that will be meshed. */
 function projectileRadius(p) {
+  if (p.cfg.type === 'heat') { const slug = heatSlug(p); if (slug) return slug.r; }
   let r = 0;
   for (const part of p.meshParts()) {
     if (p.cfg.type === 'heat' && !/liner/.test(part.label)) continue;
@@ -107,12 +148,13 @@ export function assembleDomain3(w, { dx, plateHalf, length, originX, originY, di
 
   let bodyId = 1;
   const heatLinerOnly = p.cfg.type === 'heat';
+  const slug = heatLinerOnly ? heatSlug(p) : null;
   const sub = SUBCAL.has(p.cfg.type);
   for (const part of p.meshParts()) {
     if (heatLinerOnly && (part.role !== 2 || !/liner/.test(part.label))) continue;
     const pen = part.role === 1;
     dom.addSolid({
-      rev: { poly: part.poly, x: p.x, y: p.y, ang: p.ang },
+      rev: { poly: slug && part === slug.part ? slug.poly : part.poly, x: p.x, y: p.y, ang: p.ang },
       material: part.mat,
       bodyId: bodyId++,
       bondGroup: 1000,
@@ -120,7 +162,9 @@ export function assembleDomain3(w, { dx, plateHalf, length, originX, originY, di
       vel: [p.vx, p.vy],
       fill: Projectile.fill3(part),
       massMul: part.massMul,
-      failMul: pen && sub ? TUNE3.rodDuctility : 1,
+      // a formed jet stretches many times its length before it particulates;
+      // bulk copper's tensile failure strain does not describe that
+      failMul: slug && part === slug.part ? TUNE3.jetDuctility : pen && sub ? TUNE3.rodDuctility : 1,
       strengthMul: part.mat.class === 'metal' || part.mat.class === 'ceramic'
         ? (pen && sub ? TUNE3.rodYield : TUNE3.shotYield) : 1,
       label: part.label,

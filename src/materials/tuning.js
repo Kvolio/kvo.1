@@ -143,6 +143,12 @@ export const TUNE = {
  * is elastic-perfectly-plastic:
  */
 export const TUNE3 = {
+  /**
+   * Failure stretch of a formed shaped-charge jet as a multiple of the liner
+   * metal's own. A jet stretches to several times its length before it
+   * particulates; the bulk tensile elongation of copper does not describe that.
+   */
+  jetDuctility: 3.0,
   /** Share of the Y-to-UTS interval the plastic bond works at (as TUNE.hardening). */
   hardening: 0.4,
   /**

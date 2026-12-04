@@ -29,6 +29,7 @@ export const GROUPS = [
   { id: 'steel-rha',      label: 'Steel — rolled and cast armour' },
   { id: 'steel-hard',     label: 'Steel — high- and ultra-hard armour plate' },
   { id: 'steel-graded',   label: 'Steel — face-hardened and dual-hardness plate' },
+  { id: 'steel-warship',  label: 'Steel — historical warship armour' },
   { id: 'steel-naval',    label: 'Steel — naval, structural and stainless' },
   { id: 'steel-special',  label: 'Steel — ordnance, maraging and penetrator steels' },
   { id: 'aluminium',      label: 'Aluminium alloys' },
@@ -45,6 +46,7 @@ export const GROUPS = [
   { id: 'elastomer',      label: 'Elastomers and damping layers' },
   { id: 'plastic',        label: 'Rigid plastics' },
   { id: 'civil',          label: 'Concrete' },
+  { id: 'wood',           label: 'Wood' },
   { id: 'filler',         label: 'Fillers (explosive)' },
 ];
 

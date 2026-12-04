@@ -11,6 +11,8 @@
 
 import { el, panel, row, num, select, slider, toggle, kv, clear, panelState } from './dom.js';
 import { PRESETS, PRESET_ORDER, PRESET_GROUP_OF } from './presets.js';
+import { flightBody, strikingConditions } from '../sim/exterior.js';
+import { Projectile } from '../sim/projectile.js';
 import { AMMO, AMMO_ORDER, ammoLabel, ammoGroup } from './ammo.js';
 import { MATERIALS, ARMOUR_KEYS, materialGroup, gradeText, keysFor, describeMaterial, PENETRATOR_KEYS, getMaterial, registerMaterial } from '../materials/database.js';
 
@@ -80,6 +82,9 @@ export class App {
     // the setup section last used, so a reload lands where the user was working
     this.setupTab = 'threat';
     try { this.setupTab = localStorage.getItem('tb.setupTab') || 'threat'; } catch (e) { /* storage unavailable */ }
+    // quick setup: target preset, catalogue round, range, side angle
+    this.quick = { target: '', round: '', range: 0, side: 0 };
+    try { Object.assign(this.quick, JSON.parse(localStorage.getItem('tb.quick') || '{}')); } catch (e) { /* storage unavailable */ }
     this.left = document.getElementById('left');
     this.right = document.getElementById('right');
     this.scrub = document.getElementById('scrub');
@@ -123,6 +128,7 @@ export class App {
   // job at a time: what is fired, what it hits, and how the run is done.
   buildLeft() {
     const L = clear(this.left);
+    L.appendChild(this.panelQuick());
     L.appendChild(this.panelScenario());
     const tab = SETUP_TABS.some((t) => t.key === this.setupTab) ? this.setupTab : 'threat';
     const seg = el('div', { class: 'seg', role: 'tablist' });
@@ -156,6 +162,181 @@ export class App {
     const scroll = this.left.scrollTop;
     this.buildLeft();
     this.left.scrollTop = scroll;
+  }
+
+  // ============================================================ quick setup
+
+  /**
+   * QUICK SETUP
+   * Four choices and a button: what is shot at, what shoots it, from how far,
+   * and how the target is turned. The range is turned into a striking velocity
+   * and an angle of fall by the exterior-ballistics estimate (sim/exterior.js)
+   * instead of every round arriving at its muzzle velocity.
+   */
+  panelQuick() {
+    const w = this.world, q = this.quick;
+    const p = panel('Quick setup', { tag: w.is3D ? '3D' : '2D' });
+    const save = () => { try { localStorage.setItem('tb.quick', JSON.stringify(q)); } catch (e) { /* storage unavailable */ } };
+
+    p.body.appendChild(row('Target', select(
+      [{ value: '', label: '— choose a target —' }, ...PRESET_ORDER.map((k) => ({ value: k, label: PRESETS[k].name, group: PRESET_GROUP_OF[k] }))],
+      q.target, (k) => {
+        q.target = k; save();
+        if (!k) return;
+        // the preset's own round comes with it unless a round has been picked here
+        if (!q.round && PRESETS[k].ammo) q.round = PRESETS[k].ammo;
+        this.applyQuick({ scene: true, round: true });
+      },
+    )));
+    // a round edited in the Threat section is no longer the catalogue round
+    const edited = this.quickSig && JSON.stringify(w.projectileCfg) !== this.quickSig;
+    p.body.appendChild(row('Round', select(
+      [...(edited ? [{ value: '__edited', label: '— edited in Threat (pick a round to reset) —' }] : []),
+        { value: '', label: '— the target\'s own round —' },
+        ...AMMO_ORDER.map((k) => ({ value: k, label: ammoLabel(k), group: ammoGroup(k) }))],
+      edited ? '__edited' : q.round, (k) => {
+        if (k === '__edited') return;
+        q.round = k; save();
+        if (!k && q.target && PRESETS[q.target].ammo) q.round = PRESETS[q.target].ammo;
+        this.applyQuick({ round: true });
+      },
+    )));
+
+    const naval = this.quickRound()?.group === 'naval';
+    const RANGES = naval
+      ? [0, 2000, 5000, 8000, 10000, 13000, 16000, 18000, 20000, 23000, 25000, 28000, 30000]
+      : [0, 100, 250, 500, 750, 1000, 1250, 1500, 2000, 2500, 3000, 4000];
+    if (!RANGES.includes(q.range)) q.range = RANGES.reduce((a, b) => (Math.abs(b - q.range) < Math.abs(a - q.range) ? b : a), 0);
+    p.body.appendChild(row('Range', select(
+      RANGES.map((r) => ({ value: String(r), label: r === 0 ? 'point blank (muzzle velocity)' : r >= 1000 ? `${(r / 1000).toLocaleString()} km` : `${r} m` })),
+      String(q.range), (v) => { q.range = +v; save(); this.applyQuick({ round: true }); },
+    )));
+    const sc = this.quickStrike;
+    const fixedShot = !!(q.target && PRESETS[q.target]?.shot && Object.keys(PRESETS[q.target].shot).length);
+    if (fixedShot) {
+      p.body.appendChild(el('div', { class: 'hint' },
+        `This target sets its own striking conditions (${PRESETS[q.target].shot.velocity ?? w.projectileCfg.velocity} m/s, with the plunge in the plate's angle); range does not apply.`));
+    } else if (sc) {
+      p.body.appendChild(el('div', { class: 'hint' }, sc.reachable
+        ? (q.range > 0
+          ? `Strikes at ${sc.velocity.toFixed(0)} m/s (muzzle ${sc.muzzle.toFixed(0)}), falling at ${sc.fall.toFixed(1)}°, after ${sc.time.toFixed(sc.time < 10 ? 2 : 1)} s of flight.`
+          : `Muzzle velocity ${sc.muzzle.toFixed(0)} m/s, no drop.`)
+        : 'Out of range for this round on level ground.'));
+    }
+
+    const side = slider(-60, 60, q.side, 5, (v) => { q.side = v; save(); }, (v) => `${v}°`);
+    side.range.addEventListener('change', () => this.applyQuick({ scene: true }));
+    p.body.appendChild(el('div', { class: 'row' }, el('label', {}, 'Target turned'), side.out, side.range));
+    if (q.target) {
+      const los = w.scene.losTotal, norm = w.scene.activeLayers().reduce((a, L) => a + L.thickness, 0);
+      p.body.appendChild(el('div', { class: 'hint' },
+        `${(norm * 1000).toFixed(0)} mm of plate, ${(los * 1000).toFixed(0)} mm along the line of sight`
+        + (q.side ? ` with the target turned ${Math.abs(q.side)}° (each plate's angle combines with the turn: cos θ = cos slope · cos turn).` : '.')));
+    } else {
+      p.body.appendChild(el('div', { class: 'hint' }, 'Turning applies to a target chosen here.'));
+    }
+
+    // solver and speed in one place
+    const engSeg = el('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Solver' });
+    for (const [key, label, sub] of [['3d', '3D', 'real geometry'], ['2d', '2D', 'fast slice']]) {
+      const on = (w.is3D ? '3d' : '2d') === key;
+      engSeg.appendChild(el('button', {
+        class: on ? 'on' : '', role: 'radio', 'aria-checked': on ? 'true' : 'false',
+        onclick: () => this.setEngine(key),
+      }, el('b', {}, label), el('small', {}, sub)));
+    }
+    const SPEEDS = [['fast', 'Fast', 1000, 10000], ['std', 'Standard', 4000, 60000], ['slow', 'Slow-mo', 4000, 150000]];
+    const curI = Math.round(1 / w.settings.impactTimeScale);
+    for (const [key, label, flight, impact] of SPEEDS) {
+      const on = curI === impact;
+      engSeg.appendChild(el('button', {
+        class: on ? 'on' : '', 'aria-pressed': on ? 'true' : 'false',
+        onclick: () => {
+          w.settings.timeScale = 1 / flight; w.settings.impactTimeScale = 1 / impact; w.settings.autoSlow = true;
+          this.refreshLeft();
+        },
+      }, el('b', {}, label), el('small', {}, `1:${impact / 1000}k`)));
+    }
+    engSeg.style.gridTemplateColumns = 'repeat(5,1fr)';
+    p.body.appendChild(engSeg);
+    p.body.appendChild(el('button', {
+      class: 'fire', style: 'width:100%;margin-top:4px;padding:12px 0;font-size:16px;letter-spacing:.12em',
+      onclick: () => document.getElementById('btnFire').click(),
+    }, 'FIRE'));
+    return p;
+  }
+
+  /** The catalogue entry the quick setup is firing, if any. */
+  quickRound() {
+    const k = this.quick.round || (this.quick.target && PRESETS[this.quick.target]?.ammo);
+    return k ? AMMO[k] : null;
+  }
+
+  /**
+   * Rebuild the scene and/or round from the quick-setup choices. `scene`
+   * reloads the target preset with the turn applied; `round` reloads the
+   * round and applies the range.
+   */
+  applyQuick({ scene = false, round = false } = {}) {
+    const w = this.world, q = this.quick;
+    if (w.state !== 'idle') w.reset();
+    if (scene && q.target && PRESETS[q.target]) {
+      const pr = PRESETS[q.target];
+      const j = structuredClone(pr.scene);
+      const ct = Math.cos(q.side * Math.PI / 180);
+      if (q.side) {
+        for (const Ly of j.layers) {
+          const sl = (Ly.slope || 0) * Math.PI / 180;
+          const eff = Math.acos(Math.min(1, Math.cos(sl) * ct)) * 180 / Math.PI;
+          Ly.slope = (Ly.slope || 0) < 0 ? -eff : eff;
+          if (Ly.gap) Ly.gap /= Math.max(ct, 0.3);
+        }
+      }
+      w.setScene(Scene.fromJSON(j));
+      w.scene.name = q.side ? `${pr.name} (turned ${Math.abs(q.side)}°)` : pr.name;
+      round = true;
+    }
+    if (round) {
+      const a = this.quickRound();
+      let cfg;
+      if (a) { cfg = makeProjectileConfig(a.type, a.cfg); this.ammoKey = q.round || PRESETS[q.target]?.ammo || ''; }
+      else if (q.target && PRESETS[q.target]) cfg = makeProjectileConfig(PRESETS[q.target].projectile.type, PRESETS[q.target].projectile);
+      else cfg = { ...w.projectileCfg };
+      // preset-specific striking conditions (a plunging deck hit) are part of
+      // the target, not of the range
+      if (!q.round && q.target && PRESETS[q.target]?.shot) Object.assign(cfg, PRESETS[q.target].shot);
+      const muzzle = cfg.velocity;
+      const probe = new Projectile(cfg);
+      const sc = strikingConditions(flightBody(probe), muzzle, q.range);
+      this.quickStrike = { ...sc, muzzle };
+      // A target that carries its own striking conditions (a deck under a
+      // plunging shell: the plunge is the plate's angle) takes no range.
+      const fixedShot = !!(q.target && PRESETS[q.target]?.shot && Object.keys(PRESETS[q.target].shot).length);
+      if (q.range > 0 && sc.reachable && !fixedShot) {
+        cfg.velocity = Math.round(sc.velocity);
+        // FALLING SHOT. The naval belts are drawn the way they stand (top
+        // outboard, toward the shooter), so the shell comes in falling. The
+        // vehicle plates are drawn as the mirror image of the real plate
+        // (see Scene: slope), so the shot is mirrored too: rising by the angle
+        // of fall meets them exactly as a falling shot meets the real one.
+        const naval = /^Naval/.test(PRESET_GROUP_OF[q.target] || '');
+        cfg.attack = (cfg.attack || 0) + (naval ? -sc.fall : sc.fall);
+      }
+      w.setProjectile(cfg);
+      this.quickSig = JSON.stringify(w.projectileCfg);
+    }
+    this.openLayer = null;
+    this.renderer.selection = null;
+    this.buildLeft(); this.buildRight();
+    this.frameScene();
+  }
+
+  setEngine(key) {
+    if (this.world.state === 'impact' || this.world.state === 'settle') this.world.reset();
+    this.world.setEngine(key);
+    try { localStorage.setItem('tb.engine', key); } catch (e) { /* storage unavailable */ }
+    this.setView(this.view, true);
+    this.refreshLeft(); this.refreshRight();
   }
 
   panelScenario() {
@@ -209,6 +390,9 @@ export class App {
         const a = AMMO[k];
         this.ammoKey = k;
         w.setProjectile(makeProjectileConfig(a.type, a.cfg));
+        Object.assign(this.quick, { round: k, range: 0 });
+        this.quickStrike = null;
+        this.quickSig = JSON.stringify(w.projectileCfg);
         this.refreshLeft(); this.refreshRight();
       },
     )));
@@ -226,7 +410,7 @@ export class App {
         + 'dimensions for sub-calibre rounds are reconstructed to match the published '
         + 'mass where the real ones are not public; see src/ui/ammo.js.'));
     }
-    if (cfg.type === 'aphe') p.body.appendChild(el('div',{class:'hint'},'APHE always shows a cutaway with casing, filler, driving band and base fuze. Interior hardware is illustrative; impact damage uses the simulated material.'));
+    if (['aphe', 'apbc', 'sapc', 'apheds'].includes(cfg.type) && (cfg.type !== 'apbc' || cfg.fillFrac > 0.01)) p.body.appendChild(el('div',{class:'hint'},'Shells with a charge always show a cutaway with casing, filler, driving band and base fuze. Interior hardware is illustrative; impact damage uses the simulated material.'));
 
     const set = (key, v) => {
       const next = { ...w.projectileCfg, [key]: v };
@@ -315,13 +499,7 @@ export class App {
       const on = (w.is3D ? '3d' : '2d') === key;
       engSeg.appendChild(el('button', {
         class: on ? 'on' : '', role: 'radio', 'aria-checked': on ? 'true' : 'false',
-        onclick: () => {
-          if (this.world.state === 'impact' || this.world.state === 'settle') this.world.reset();
-          w.setEngine(key);
-          try { localStorage.setItem('tb.engine', key); } catch (e) { /* storage unavailable */ }
-          this.setView(this.view, true);
-          this.refreshLeft(); this.refreshRight();
-        },
+        onclick: () => this.setEngine(key),
       }, el('b', {}, label), el('small', {}, sub)));
     }
     p.body.appendChild(el('div', { class: 'row stack' }, el('label', {}, 'Solver'), engSeg));
@@ -1459,6 +1637,12 @@ export class App {
     w.setScene(Scene.fromJSON(p.scene));
     w.scene.name = p.name;
     w.setProjectile(makeProjectileConfig(p.projectile.type, p.projectile));
+    // the quick setup follows: this target, its own round, at the muzzle
+    Object.assign(this.quick, { target: key, round: '', range: 0, side: 0 });
+    try { localStorage.setItem('tb.quick', JSON.stringify(this.quick)); } catch (e) { /* storage unavailable */ }
+    this.ammoKey = p.ammo || '';
+    this.quickStrike = null;
+    this.quickSig = JSON.stringify(w.projectileCfg);
     this.openLayer = null;
     this.renderer.selection = null;
     this.buildLeft(); this.buildRight();

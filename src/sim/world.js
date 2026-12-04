@@ -957,6 +957,9 @@ export class World {
       if (!formed) this.log.add(this.simTime, 'jet-unavailable', 'No liner nodes were available for the simplified formation event', SEV.MAJOR);
       return;
     }
+    // a solid-shot variant of a type that can carry a charge (APBC with no
+    // filler) has nothing for the fuze to initiate
+    if (!p.geom.fillerCentre) return;
     if (p.fuzeState === 'safe') {
       // Meshing starts ahead of contact. Entering the continuum regime alone
       // must not start an impact-triggered event's delay clock.
@@ -1012,7 +1015,12 @@ export class World {
     }
     cx /= cn; cy /= cn;
     const keBefore = this.solver.kinetic();
-    const radius = Math.sqrt(cn) * d.dx * 0.6;
+    // 3-D: the meshed half of a body of revolution. Masses in the domain are
+    // half-figures; SYM restores the real ones wherever a real quantity is
+    // needed (the footprint impulse, the log).
+    const d3 = d.dim === 3, SYM = d.sym || 1;
+    const radius = d3 ? Math.cbrt(3 * cn * SYM / (4 * Math.PI)) * d.dx : Math.sqrt(cn) * d.dx * 0.6;
+    cm *= SYM;
     // HE and HESH burst ON the plate: load its struck face with the contact
     // impulse instead of flinging it like casing (see explosive.js). APHE bursts
     // after penetrating, inside or behind the plate, where there is no single
@@ -1039,7 +1047,8 @@ export class World {
         for (let i = 0; i < d.n; i++) {
           if (!d.alive[i] || d.role[i] !== ROLE.FILLER) continue;
           stand = Math.min(stand, -Ls.depthAt(d.px[i], d.py[i]));
-          half = Math.max(half, Math.abs((d.px[i] - cx) * tx + (d.py[i] - cy) * ty));
+          const across = (d.px[i] - cx) * tx + (d.py[i] - cy) * ty;
+          half = Math.max(half, d3 ? Math.hypot(across, d.pz[i]) : Math.abs(across));
         }
         stand = Math.max(0, stand);
         // FOOTPRINT and MOMENTUM.
@@ -1079,7 +1088,9 @@ export class World {
         // match. (A HESH section is cut pi/2 r deep - see buildProjectile -
         // so for HESH this is J3 / sqrt(2).)
         const i3 = J3 / (Math.PI * footR * footR);
-        const J2 = J3 * Math.SQRT2 * d.slab / (Math.PI * footR);
+        // (the 3-D lattice meshes the disc itself and takes the real impulse:
+        // half of it, on the meshed half)
+        const J2 = d3 ? J3 / SYM : J3 * Math.SQRT2 * d.slab / (Math.PI * footR);
         // DEPTH. The momentum arrives as a pulse no stronger than the
         // explosive's Chapman-Jouguet pressure (~rho D^2/4); a pulse of
         // specific impulse i at peak pressure p occupies c i / p of plate,
@@ -1096,7 +1107,8 @@ export class World {
         faceOpts = {
           armourFace: (i) => {
             if (d.layer[i] !== li) return 0;
-            if (Math.abs((d.px[i] - cx) * tx + (d.py[i] - cy) * ty) > footR) return 0;
+            const across = (d.px[i] - cx) * tx + (d.py[i] - cy) * ty;
+            if ((d3 ? Math.hypot(across, d.pz[i]) : Math.abs(across)) > footR) return 0;
             const z = Ls.depthAt(d.px[i], d.py[i]);
             if (flyer) return 1;
             return z < depth ? 1 - Math.max(z, 0) / depth : 0;
@@ -1107,18 +1119,20 @@ export class World {
       }
     }
     const info = detonate(d, {
-      cx, cy, chargeMass: cm, gurneyVel: fm.gurney || 2400, radius,
+      cx, cy, chargeMass: cm / SYM, gurneyVel: fm.gurney || 2400, radius,
       geometry: p.cfg.type === 'hesh' ? 'sandwich' : 'cylindrical',
       // the shell's axis, so a cylindrical casing bursts sideways
       axis: normalize(p.vx, p.vy),
       ...faceOpts,
     });
     info.chargeMass = cm; info.x = cx; info.y = cy; info.footprint = footprint;
+    // report real masses and impulse, not the meshed half's
+    info.drivenMass *= SYM; info.faceMass *= SYM; info.faceJ *= SYM;
     // The burst injects chemical energy the audit baseline knows nothing about.
     // Fold the delivered kinetic energy into E0 so the closure figure keeps
     // meaning something after a detonation.
     this.solver.E0 += Math.max(0, this.solver.kinetic() - keBefore);
-    info.deliveredKE = this.solver.kinetic() - keBefore;
+    info.deliveredKE = (this.solver.kinetic() - keBefore) * SYM;
     logDetonation(this.log, this.simTime, p.type.name, info);
     this.stats.detonation = info;
     this.bus.emit('detonation', info);
@@ -1150,14 +1164,21 @@ export class World {
     if (!idx.length) return false;
     const keBefore = this.solver.kinetic();
     const span = Math.max(sMax - sMin, 1e-4);
+    const d3 = d.dim === 3;
     for (const i of idx) {
       const s = (d.px[i] - p.x) * ax + (d.py[i] - p.y) * ay;
       const u = (d.px[i] - p.x) * bx + (d.py[i] - p.y) * by;
       const f = clamp((s - sMin) / span, 0, 1);     // 1 = apex end (jet tip)
       const vAx = tail + (tip - tail) * f;
       const collapse = 1800;                        // radial collapse velocity
-      d.vx[i] = ax * vAx - Math.sign(u) * bx * collapse * clamp(Math.abs(u) / (span * 0.5), 0, 1);
-      d.vy[i] = ay * vAx - Math.sign(u) * by * collapse * clamp(Math.abs(u) / (span * 0.5), 0, 1);
+      if (d3) {
+        // the 3-D lattice meshes the liner already collapsed onto its axis
+        // (world3.js heatSlug): only the axial gradient is imposed
+        d.vx[i] = ax * vAx; d.vy[i] = ay * vAx; d.vz[i] = 0;
+      } else {
+        d.vx[i] = ax * vAx - Math.sign(u) * bx * collapse * clamp(Math.abs(u) / (span * 0.5), 0, 1);
+        d.vy[i] = ay * vAx - Math.sign(u) * by * collapse * clamp(Math.abs(u) / (span * 0.5), 0, 1);
+      }
       d.role[i] = ROLE.PENETRATOR;
     }
     this.solver.E0 += Math.max(0, this.solver.kinetic() - keBefore);
@@ -1760,7 +1781,7 @@ export class World {
   penFraction() {
     const c = this.projectile?.cfg;
     if (!c) return PEN_FRACTION;
-    const ld = c.type === 'apfsds' ? c.rodLd : c.type === 'apds' ? c.coreLd : 0;
+    const ld = c.type === 'apfsds' ? c.rodLd : (c.type === 'apds' || c.type === 'apheds') ? c.coreLd : 0;
     return ld > 0 ? clamp(1 / ld, PEN_FRACTION, 0.25) : PEN_FRACTION;
   }
 
@@ -1795,9 +1816,35 @@ export class World {
     this.finishReason = reason;
     if (this.domain) this.updateStats();
     if (this.domain && this.blastAt) this.stats.blast = this.blastOutcome();
+    this.noteUnfiredFuze();
     const verdict = this.verdict();
     this.log.add(this.simTime, 'end', `Result: ${verdict.headline}`, SEV.MAJOR, verdict);
     this.bus.emit('finished', verdict);
+  }
+
+  /**
+   * A FUZE STILL RUNNING AT THE END
+   * Naval base fuzes run for 10-40 ms (the Yamato's for 400 ms); the resolved
+   * window is a few milliseconds. Such a shell is still armed when the run
+   * ends, and its burst would come a long way past the plate - outside
+   * anything simulated. Rather than end silently, say where it would be.
+   */
+  noteUnfiredFuze() {
+    const p = this.projectile;
+    if (!p || p.detonated || p.fuzeState !== 'armed') return;
+    const delay = p.cfg.fuzeDelay ?? p.type.fuze?.delay ?? 0;
+    const left = delay - (this.simTime - (p.fuzeTimer ?? this.simTime));
+    if (!(left > 0)) return;
+    const st = this.stats;
+    const v = st.atPerforation ? st.atPerforation.velocity : st.residualVelocity;
+    const dist = Math.max(0, v) * left;
+    st.pendingBurst = { remaining: left, distance: dist, velocity: v };
+    const where = !st.perforated && v < 30
+      ? 'where the shell came to rest, against or in the plate'
+      : `about ${dist >= 10 ? dist.toFixed(0) : dist.toFixed(1)} m further on${st.perforated ? ' behind the plate' : ''} at ${v.toFixed(0)} m/s`;
+    this.log.add(this.simTime, 'fuze-pending',
+      `Base fuze still running: ${(left * 1000).toFixed(left < 0.01 ? 1 : 0)} ms of its ${(delay * 1000).toFixed(delay < 0.01 ? 1 : 0)} ms delay left. `
+      + `The shell would burst ${where} — outside the simulated region, so the burst is not simulated.`, SEV.NOTE);
   }
 
   /**
@@ -1835,11 +1882,14 @@ export class World {
     const nBin = Math.max(4, Math.ceil((2 * reach) / d.dx));
     const held = new Uint8Array(nBin), seen = new Uint8Array(nBin);
     let scab = 0, detached = 0;
+    // 3-D: the hole is measured across the section through its middle (the
+    // symmetry plane); the masses are of the whole plate
+    const d3 = d.dim === 3, SYM = d.sym || 1, zCut = 1.25 * d.dx;
     for (let i = 0; i < d.n; i++) {
       if (d.layer[i] !== b.layer) continue;
       const u = (d.rx[i] - b.cx) * tx + (d.ry[i] - b.cy) * ty;
       const k = Math.floor(((u + reach) / (2 * reach)) * nBin);
-      const inBin = k >= 0 && k < nBin;
+      const inBin = k >= 0 && k < nBin && !(d3 && d.rz[i] > zCut);
       if (inBin) seen[k] = 1;
       const joined = d.alive[i] && d.damage[i] < 0.9 && anchored.has(find(i));
       if (joined) { if (inBin) held[k] = 1; continue; }
@@ -1852,7 +1902,7 @@ export class World {
       if (seen[k] && !held[k]) { run++; hole = Math.max(hole, run); } else run = 0;
     }
     const holeWidth = hole * ((2 * reach) / nBin);
-    return { breached: hole >= 2 && holeWidth >= 0.25 * Math.min(T, b.footR), holeWidth, scabMass: scab, detachedMass: detached, layer: b.layer };
+    return { breached: hole >= 2 && holeWidth >= 0.25 * Math.min(T, b.footR), holeWidth, scabMass: scab * SYM, detachedMass: detached * SYM, layer: b.layer };
   }
 
   verdict() {

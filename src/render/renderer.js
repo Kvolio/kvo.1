@@ -25,6 +25,7 @@ import { UI, RAMP_DAMAGE, RAMP_PLASTIC, RAMP_TEMP, RAMP_VELOCITY, RAMP_STRESS, F
 import { NodeGL, kernelLatticeSum } from './nodegl.js';
 import { clamp, DEG, polyBounds } from '../core/math.js';
 import { modulePoly, MODULE_TYPES } from '../sim/scene.js';
+import { worldPrims } from '../sim/modules.js';
 import { ROLE } from '../sim/pd/domain.js';
 
 const apheModels = new WeakMap();
@@ -33,6 +34,15 @@ const apheModels = new WeakMap();
  * These are a generic game illustration, never meshed or used as fuze data.
  * The body/cap silhouette and the full filler boundary still come from p.parts.
  */
+/** Out-of-plane centre of a shape primitive, for drawing order. */
+function primZ(q) {
+  if (q.k === 'cap') return 0.5 * (q.a[2] + q.b[2]);
+  return q.c ? q.c[2] : 0;
+}
+
+/** Kinetic shells with a charge are always drawn as a cutaway (see drawProjectile). */
+export const CUTAWAY_TYPES = new Set(['aphe', 'apbc', 'sapc', 'apheds']);
+
 export function apheSectionDetails(p) {
   if (apheModels.has(p)) return apheModels.get(p);
   const body = p.parts.find(q => q.role === 1), filler = p.parts.find(q => q.role === 3);
@@ -548,6 +558,58 @@ export class Renderer {
     ctx.closePath();
   }
 
+  /**
+   * Screen-space silhouette of one shape primitive in the scene plane (see
+   * sim/modules.js). Built as a polygon through the camera, so it follows any
+   * camera transform exactly.
+   */
+  primPath(q) {
+    const cam = this.cam, path = new Path2D();
+    const N = 28;
+    const put = (pts) => {
+      pts.forEach(([x, y], k) => { const [sx, sy] = cam.toScreen(x, y); if (k) path.lineTo(sx, sy); else path.moveTo(sx, sy); });
+      path.closePath();
+    };
+    const rot = (dx, dy) => [dx * q.cs - dy * q.sn, dx * q.sn + dy * q.cs];
+    if (q.k === 'ell') {
+      const pts = [];
+      for (let k = 0; k < N; k++) {
+        const a = (k / N) * 2 * Math.PI;
+        const [dx, dy] = rot(Math.cos(a) * q.r[0], Math.sin(a) * q.r[1]);
+        pts.push([q.c[0] + dx, q.c[1] + dy]);
+      }
+      put(pts);
+    } else if (q.k === 'cap') {
+      const ax = q.a[0], ay = q.a[1], bx = q.b[0], by = q.b[1];
+      const L = Math.hypot(bx - ax, by - ay);
+      const th = L > 1e-9 ? Math.atan2(by - ay, bx - ax) : 0;
+      const pts = [];
+      for (let k = 0; k <= N / 2; k++) {
+        const a = th + Math.PI / 2 + (k / (N / 2)) * Math.PI;
+        pts.push([ax + Math.cos(a) * q.r, ay + Math.sin(a) * q.r]);
+      }
+      for (let k = 0; k <= N / 2; k++) {
+        const a = th - Math.PI / 2 + (k / (N / 2)) * Math.PI;
+        pts.push([bx + Math.cos(a) * q.r, by + Math.sin(a) * q.r]);
+      }
+      put(pts);
+    } else if (q.k === 'box' || q.k === 'cyl') {
+      let hx, hy;
+      if (q.k === 'box') { hx = q.h[0]; hy = q.h[1]; }
+      else if (q.axis === 'x') { hx = q.hl; hy = q.r; }
+      else if (q.axis === 'y') { hx = q.r; hy = q.hl; }
+      else { hx = q.r; hy = q.r; }
+      if (q.k === 'cyl' && q.axis === 'z') {
+        const pts = [];
+        for (let k = 0; k < N; k++) { const a = (k / N) * 2 * Math.PI; pts.push([q.c[0] + Math.cos(a) * q.r, q.c[1] + Math.sin(a) * q.r]); }
+        put(pts);
+      } else {
+        put([[-hx, -hy], [hx, -hy], [hx, hy], [-hx, hy]].map(([dx, dy]) => { const [rx, ry] = rot(dx, dy); return [q.c[0] + rx, q.c[1] + ry]; }));
+      }
+    }
+    return path;
+  }
+
   drawModules(world) {
     const ctx = this.ctx;
     const [ex, ey] = this.extrudeVec();
@@ -555,29 +617,48 @@ export class Renderer {
       const spec = MODULE_TYPES[m.type] || MODULE_TYPES.void;
       const poly = modulePoly(m);
       const c = this.matColor(spec.color);
+      const selected = this.selection && this.selection.kind === 'module' && this.selection.id === m.id;
+      // the component's own box: a faint outline, so its extent can be seen
+      // and picked; the shape inside it is what a strike has to meet
+      this.polyPath(poly);
+      ctx.setLineDash([4 * this.dpr, 4 * this.dpr]);
+      ctx.lineWidth = (selected ? 2 : 1) * this.dpr;
+      ctx.strokeStyle = selected ? UI.accent : `rgba(${c[0]},${c[1]},${c[2]},0.35)`;
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // far side first, so the near arm and leg sit over the body
+      const prims = [...worldPrims(m)].sort((a, b) => primZ(a) - primZ(b));
+      const paths = prims.map((q) => this.primPath(q));
       if (this.opts.extrude) {
         ctx.save(); ctx.translate(ex, ey);
-        this.polyPath(poly); ctx.fillStyle = shade(c, 0.35); ctx.fill();
+        ctx.fillStyle = shade(c, 0.35);
+        for (const pth of paths) ctx.fill(pth);
         ctx.restore();
       }
-      this.polyPath(poly);
-      const a = m.state === 'destroyed' ? 0.30 : m.state === 'damaged' ? 0.55 : 0.8;
-      ctx.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},${a * 0.55})`;
-      ctx.fill();
-      ctx.lineWidth = (this.selection && this.selection.kind === 'module' && this.selection.id === m.id ? 2.5 : 1.2) * this.dpr;
-      ctx.strokeStyle = this.selection && this.selection.kind === 'module' && this.selection.id === m.id
-        ? UI.accent : `rgba(${c[0]},${c[1]},${c[2]},0.95)`;
-      ctx.stroke();
+      const a = m.state === 'destroyed' ? 0.38 : m.state === 'damaged' ? 0.62 : 1;
+      prims.forEach((q, k) => {
+        const near = primZ(q) > 0.02;
+        const lift = q.part === 'head' || q.part === 'lens' ? 1.18 : near ? 1.08 : 0.92;
+        const cc = [Math.min(255, c[0] * lift * a), Math.min(255, c[1] * lift * a), Math.min(255, c[2] * lift * a)];
+        ctx.fillStyle = `rgba(${cc[0] | 0},${cc[1] | 0},${cc[2] | 0},0.92)`;
+        ctx.fill(paths[k]);
+        ctx.lineWidth = 0.9 * this.dpr;
+        ctx.strokeStyle = `rgba(${Math.min(255, c[0] * 1.4) | 0},${Math.min(255, c[1] * 1.4) | 0},${Math.min(255, c[2] * 1.4) | 0},0.9)`;
+        ctx.stroke(paths[k]);
+      });
 
       if (m.state !== 'ok') {
         ctx.save();
-        this.polyPath(poly); ctx.clip();
+        const union = new Path2D();
+        for (const pth of paths) union.addPath(pth);
+        ctx.clip(union);
         ctx.strokeStyle = m.state === 'destroyed' ? UI.danger : UI.warn;
         ctx.lineWidth = 1.2 * this.dpr;
         const [bx0, by0] = this.cam.toScreen(m.x - m.w, m.y - m.h);
         const [bx1, by1] = this.cam.toScreen(m.x + m.w, m.y + m.h);
         ctx.beginPath();
-        for (let x = Math.min(bx0, bx1); x < Math.max(bx0, bx1); x += 9 * this.dpr) {
+        for (let x = Math.min(bx0, bx1) - 60 * this.dpr; x < Math.max(bx0, bx1); x += 7 * this.dpr) {
           ctx.moveTo(x, Math.min(by0, by1)); ctx.lineTo(x + 60 * this.dpr, Math.max(by0, by1));
         }
         ctx.stroke();
@@ -585,11 +666,11 @@ export class Renderer {
       }
 
       if (this.cam.scale > 200) {
-        const [lx, ly] = this.cam.toScreen(m.x, m.y);
+        const [lx, ly] = this.cam.toScreen(m.x, m.y + m.h * 0.5);
         ctx.fillStyle = UI.ink;
         ctx.font = `${10 * this.dpr}px ui-monospace, monospace`;
         ctx.textAlign = 'center';
-        ctx.fillText(m.label || spec.label, lx, ly);
+        ctx.fillText(m.label || spec.label, lx, ly - 4 * this.dpr);
         ctx.textAlign = 'left';
       }
     }
@@ -841,7 +922,8 @@ export class Renderer {
     const parts = p.parts.filter((q) => !(q.sabot && !sabotAttached));
     // The mesher gives the first part ownership of overlaps. APHE is always
     // a section view: draw its outer body first and its existing cavity last.
-    if (p.type.key === 'aphe') parts.reverse();
+    const cutaway = CUTAWAY_TYPES.has(p.type.key) && p.parts.some((q) => q.role === 3);
+    if (cutaway) parts.reverse();
     for (const pass of (this.opts.extrude ? [0, 1] : [1])) {
       ctx.save();
       try {
@@ -858,7 +940,7 @@ export class Renderer {
             ctx.stroke();
           }
         }
-        if (pass === 1 && p.type.key === 'aphe') {
+        if (pass === 1 && cutaway) {
           for (const q of apheSectionDetails(p)) {
             const poly=p.worldPoly(q.poly,st);
             this.polyPath(poly);

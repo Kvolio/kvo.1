@@ -73,6 +73,13 @@ export function detonate(d, o) {
   // the charge is driven perpendicular to the axis and only the end caps
   // beyond it are driven forward or back, each from the nearest point of the
   // charge's axial segment.
+  // 3-D lattice: the charge is a body of revolution about an axis lying in
+  // the symmetry plane z = 0, and only the z > 0 half is meshed. Offsets from
+  // the charge then have an out-of-plane component, and casing is driven
+  // radially in all three directions; the masses on both sides of the M/C
+  // ratio are half-domain figures, so the ratio is the real one.
+  const d3 = d.dim === 3;
+  const pz = d3 ? d.pz : null;
   let ax = 0, ay = 0, half = 0, hl = 0;
   // (HESH too: its filler squashes into a short, wide disc on the plate, so
   // the axial segment is short and the walls beside it still go sideways,
@@ -84,7 +91,8 @@ export function detonate(d, o) {
       if (!d.alive[i] || d.role[i] !== ROLE.FILLER) continue;
       const qx = d.px[i] - cx, qy = d.py[i] - cy;
       hl = Math.max(hl, Math.abs(qx * ax + qy * ay));
-      half = Math.max(half, Math.abs(-qx * ay + qy * ax));
+      const across = -qx * ay + qy * ax;
+      half = Math.max(half, d3 ? Math.hypot(across, pz[i]) : Math.abs(across));
     }
   }
   const segment = hl > 0 && half > 0;
@@ -97,10 +105,10 @@ export function detonate(d, o) {
       const cl = Math.max(-hl, Math.min(hl, s));
       qx -= cl * ax; qy -= cl * ay;
     }
-    out[0] = qx; out[1] = qy;
-    return Math.hypot(qx, qy);
+    out[0] = qx; out[1] = qy; out[2] = d3 ? pz[i] : 0;
+    return d3 ? Math.hypot(qx, qy, out[2]) : Math.hypot(qx, qy);
   };
-  const q = [0, 0];
+  const q = [0, 0, 0];
 
   const face = [], faceW = [];
   for (let i = 0; i < d.n; i++) {
@@ -111,7 +119,7 @@ export function detonate(d, o) {
       continue;
     }
     if (d.role[i] === ROLE.FILLER) {
-      if (Math.hypot(d.px[i] - cx, d.py[i] - cy) <= R * 3.2 || segment) removed++;
+      if (Math.hypot(d.px[i] - cx, d.py[i] - cy, d3 ? pz[i] : 0) <= R * 3.2 || segment) removed++;
       continue;
     }
     const r = offset(i, q);
@@ -155,13 +163,14 @@ export function detonate(d, o) {
 
   for (const i of idx) {
     const r = Math.max(offset(i, q), 1e-6);
-    const [dx, dy] = q;
+    const [dx, dy, dz] = q;
     // near-field attenuation: full drive out to the charge radius, then
     // roughly geometric fall-off
     const att = r <= Rd ? 1 : Math.pow(Rd / r, 1.35);
     const dv = v0 * att;
     d.vx[i] += (dx / r) * dv;
     d.vy[i] += (dy / r) * dv;
+    if (d3) d.vz[i] += (dz / r) * dv;
     // the shock also heats the driven metal
     d.temp[i] += clamp(0.5 * dv * dv / 3000, 0, 900);
   }
@@ -169,7 +178,7 @@ export function detonate(d, o) {
   for (let i = 0; i < d.n; i++) {
     if (!d.alive[i] || d.role[i] !== ROLE.FILLER) continue;
     const dx = d.px[i] - cx, dy = d.py[i] - cy;
-    if (segment || Math.hypot(dx, dy) <= R * 3.2) { d.alive[i] = 0; d.vx[i] = 0; d.vy[i] = 0; }
+    if (segment || Math.hypot(dx, dy, d3 ? pz[i] : 0) <= R * 3.2) { d.alive[i] = 0; d.vx[i] = 0; d.vy[i] = 0; if (d3) d.vz[i] = 0; }
   }
   return { drivenMass: M, v0, removed, faceMass, faceDv, faceJ, faceNodes: face.length };
 }

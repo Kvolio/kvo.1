@@ -222,7 +222,8 @@ export class Projectile {
     this.distance = 0;
     this.state = 'ready';
     this.sabotAttached = !!this.type.sabot;
-    this.fuzeState = this.type.fuze ? 'safe' : 'none';
+    // a type that can carry a charge but is loaded as solid shot has no fuze
+    this.fuzeState = this.type.fuze && (this.geom.fillerCentre || this.cfg.type === 'heat') ? 'safe' : 'none';
     this.fuzeTimer = 0;
     this.detonated = false;
     this.residual = null;

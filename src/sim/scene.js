@@ -27,7 +27,12 @@ export function makeLayer(o = {}) {
     label: '',
     material: 'rha',
     thickness: 0.100,     // m (plate normal thickness)
-    slope: 0,             // deg from vertical; +ve = top leans away from shooter
+    // deg from vertical. +ve turns the face DOWN: the top leans toward the
+    // shooter (the plate normal into the armour points up and away). That is
+    // how an outward-inclined battleship belt sits; a tank glacis, whose top
+    // leans away, is its mirror image about the shot line. For a level shot
+    // the two are the same problem; only a falling shot tells them apart.
+    slope: 0,
     gap: 0,               // m of air in front of this layer
     height: 1.4,          // m of plate modelled in the cross-section
     offset: 0,            // m, shifts the plate along its own face

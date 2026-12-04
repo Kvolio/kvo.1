@@ -4,7 +4,7 @@ import { Projectile } from '../src/sim/projectile.js';
 import { World } from '../src/sim/world.js';
 import { Recorder } from '../src/core/recorder.js';
 import { Renderer, apheSectionDetails } from '../src/render/renderer.js';
-import { AMMO, AMMO_ORDER, ammoLabel } from '../src/ui/ammo.js';
+import { AMMO, AMMO_ORDER, ammoLabel, ammoGroup, nameCalibre } from '../src/ui/ammo.js';
 import { contactFixture } from './fixtures/contact-scene.js';
 import { PDDomain } from '../src/sim/pd/domain.js';
 import { PDSolver } from '../src/sim/pd/solver.js';
@@ -116,7 +116,7 @@ test('rendering a recorded pose is read-only even when drawing throws', () => {
   assert.deepEqual({x:p.x,y:p.y,ang:p.ang},before);
 });
 
-for (const type of ['aphe','he','hesh']) test(`${type}: contact-triggered events are single-shot and independent of frame grouping`, () => {
+for (const type of ['aphe','apbc','sapc','apheds','he','hesh']) test(`${type}: contact-triggered events are single-shot and independent of frame grouping`, () => {
   for (const tick of [0.01,0.025]) {
     const w=new World(); w.setProjectile(makeProjectileConfig(type,{fuzeDelay:0.1}));
     w.state='impact'; let calls=0;
@@ -138,12 +138,29 @@ test('HEAT imposed formation runs once without a conventional-shell dud', () => 
   assert.equal(w.projectile.fuzeState,'functioned');
   assert.equal(w.log.has('fuze-dud'),false);
 });
-for(const type of ['aphe','he','hesh']) test(`${type}: missing filler reports an unavailable event once`,()=>{
+for(const type of ['aphe','apbc','sapc','apheds','he','hesh']) test(`${type}: missing filler reports an unavailable event once`,()=>{
   const w=new World();w.setProjectile(makeProjectileConfig(type,{fuzeDelay:0}));
   w.domain={n:0};w.contactSeen=true;w.trueContactTime=0;
   for(let i=0;i<3;i++) w.checkFuze();
   assert.equal(w.projectile.fuzeState,'dud');assert.equal(w.projectile.detonated,true);
   assert.equal(w.log.entries.filter(e=>e.type==='fuze-dud').length,1);
+});
+test('solid APBC shot (no filler) has no fuze to arm or fire',()=>{
+  const w=new World();w.setProjectile(makeProjectileConfig('apbc',{fillFrac:0}));
+  assert.equal(w.projectile.fuzeState,'none');
+  let bursts=0;w.detonateShell=()=>{bursts++;};
+  w.contactSeen=true;w.trueContactTime=0;
+  for(let i=0;i<5;i++){w.simTime=i;w.checkFuze();}
+  assert.equal(bursts,0);assert.equal(w.log.has('fuze-arm'),false);
+});
+test('a naval fuze still running at the end says where the burst would be',()=>{
+  const w=new World();w.setProjectile(makeProjectileConfig('aphe',{fuzeDelay:0.033}));
+  const p=w.projectile;p.fuzeState='armed';p.fuzeTimer=0;w.simTime=0.003;
+  w.stats.perforated=true;w.stats.atPerforation={velocity:400};
+  w.noteUnfiredFuze();
+  const e=w.log.entries.find(x=>x.type==='fuze-pending');
+  assert(e,'no fuze-pending note');
+  assert(Math.abs(w.stats.pendingBurst.distance-12)<0.01,'distance should be 400 m/s x 30 ms');
 });
 test('HEAT with no available liner does not falsely report successful formation',()=>{
   const w=new World();w.setProjectile(makeProjectileConfig('heat'));w.domain={n:0};
@@ -237,19 +254,23 @@ for (const type of TYPE_ORDER) test(`${type}: checkpoint restores events, accoun
   assert.deepEqual({px:[...d.px],vx:[...d.vx],energy:{...s.energy},dt:s.dt},expected);
 });
 
-test('catalog preserves existing entries and supplies 12 sourced game representations', () => {
-  assert.equal(AMMO_ORDER.length,58);
-  const added=Object.values(AMMO).filter(a=>a.approximate);
-  assert.equal(added.length,12);
-  for(const a of added) {
-    assert(a.sources?.length); assert(a.sources.every(s=>/^https:\/\//.test(s.url)&&s.title));
-    assert.deepEqual(a.cfg,PROJECTILE_TYPES[a.type].defaults,'historical metadata must not imply newly calibrated values');
-  }
+test('catalogue: every round builds, its name matches its calibre, sourced entries cite identities', () => {
+  assert(AMMO_ORDER.length>=100,'catalogue should hold at least 100 rounds');
+  assert.equal(new Set(AMMO_ORDER).size,AMMO_ORDER.length);
+  // The twelve designations from the identity references used to be loaded
+  // with generic type defaults, so a "37 mm" round was simulated as 75 mm.
+  // They now carry their published calibre, mass and velocity; the
+  // references identify the round and are not performance validation.
+  const sourced=Object.values(AMMO).filter(a=>a.sources);
+  assert.equal(sourced.length,12);
+  for(const a of sourced) assert(a.sources.every(s=>/^https:\/\//.test(s.url)&&s.title));
   for(const k of AMMO_ORDER) {
     const a=AMMO[k], cfg=makeProjectileConfig(a.type,a.cfg), p=new Projectile(cfg);
     assert(p.mass>0&&Number.isFinite(p.mass)); assert(p.parts.every(q=>q.poly.every(Number.isFinite)));
     assert(ammoLabel(k).includes(a.name)); assert(!ammoLabel(k).includes('undefined'));
-    assert.equal(ammoLabel(k).includes('game approximation'),!!a.approximate);
+    assert(ammoGroup(k),`${k} has no picker group`);
+    const nc=nameCalibre(a.name);
+    if(nc!=null) assert(Math.abs(nc-cfg.caliber)/cfg.caliber<0.03,`${a.name}: simulated calibre ${(cfg.caliber*1000).toFixed(1)} mm does not match its name`);
   }
 });
 test('generic elastic contacts conserve mass/momentum and converge when the timestep is halved', () => {

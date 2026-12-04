@@ -143,13 +143,17 @@ export function buildCassettes(scene, domain) {
     const frontAreal = front >= 0 ? layers[front].mat.rho * layers[front].thickness : 0;
     const backAreal = back >= 0 ? layers[back].mat.rho * layers[back].thickness : 0;
 
+    // A column is a stack of nodes through the cassette. On the 2-D slice
+    // columns are indexed along the plate; on the 3-D lattice the plate has a
+    // second in-plane direction (out of the section) and columns form a grid.
+    const d3 = domain.dim === 3, KZ = 8192;
+    const keyOf = (x, y, z) => Math.round((x * tx + y * ty) / dx) + (d3 ? KZ * Math.round(z / dx) : 0);
     const cols = new Map();
     const col = (i) => {
-      const s = domain.px[i] * tx + domain.py[i] * ty;
-      const key = Math.round(s / dx);
+      const key = keyOf(domain.px[i], domain.py[i], d3 ? domain.pz[i] : 0);
       let c = cols.get(key);
       if (!c) {
-        c = { key, s: key * dx, charge: [], plateFront: [], plateBack: [], fired: false, peakP: 0, x: 0, y: 0 };
+        c = { key, charge: [], plateFront: [], plateBack: [], fired: false, peakP: 0, x: 0, y: 0, z: 0 };
         cols.set(key, c);
       }
       return c;
@@ -175,7 +179,7 @@ export function buildCassettes(scene, domain) {
       const a = domain.layer[i], z = domain.layer[j];
       const mx = 0.5 * (domain.px[i] + domain.px[j]);
       const my = 0.5 * (domain.py[i] + domain.py[j]);
-      const key = Math.round((mx * tx + my * ty) / dx);
+      const key = keyOf(mx, my, d3 ? 0.5 * (domain.pz[i] + domain.pz[j]) : 0);
       if ((a === front && z === back) || (a === back && z === front)) {
         if (!spanBonds.has(key)) spanBonds.set(key, []);
         spanBonds.get(key).push(b);
@@ -189,14 +193,14 @@ export function buildCassettes(scene, domain) {
     for (let i = 0; i < domain.n; i++) {
       if (domain.role[i] !== ROLE.ARMOUR) continue;
       const li = domain.layer[i];
-      if (li === idx) { const c = col(i); c.charge.push(i); c.x += domain.px[i]; c.y += domain.py[i]; }
+      if (li === idx) { const c = col(i); c.charge.push(i); c.x += domain.px[i]; c.y += domain.py[i]; if (d3) c.z += domain.pz[i]; }
       else if (li === front) col(i).plateFront.push(i);
       else if (li === back) col(i).plateBack.push(i);
     }
     // a column with no charge in it cannot detonate anything
     for (const [k, c] of cols) {
       if (!c.charge.length) { cols.delete(k); continue; }
-      c.x /= c.charge.length; c.y /= c.charge.length;
+      c.x /= c.charge.length; c.y /= c.charge.length; c.z /= c.charge.length;
       c.span = [];
       c.chargeBonds = [];
     }
@@ -208,7 +212,8 @@ export function buildCassettes(scene, domain) {
     // 4 bonds on a finer lattice. Each goes to the nearest column instead.
     const nearestCol = (k) => {
       for (let r = 0; r < 64; r++) {
-        const c = cols.get(k - r) || cols.get(k + r);
+        const c = cols.get(k - r) || cols.get(k + r)
+          || (d3 && (cols.get(k - r - KZ) || cols.get(k + r - KZ) || cols.get(k - r + KZ) || cols.get(k + r + KZ)));
         if (c) return c;
       }
       return null;
@@ -227,7 +232,8 @@ export function buildCassettes(scene, domain) {
       heldV2d: mat.heldV2d || 200,
       chargeAreal, frontAreal, backAreal, chargeT: L.thickness,
       columns: [...cols.values()],
-      initiated: false, initT: 0, initX: 0, initY: 0,
+      sym: domain.sym || 1,
+      initiated: false, initT: 0, initX: 0, initY: 0, initZ: 0,
       firedColumns: 0, vFront: 0, vBack: 0, flyerVelocity: 0, drivenMass: 0, peakHeld: 0,
     });
   }
@@ -264,7 +270,7 @@ export function stepCassettes(cassettes, d, now, dt, efficiency = 0.45) {
         if (col.fired) continue;
         for (const i of col.charge) {
           if (!d.alive[i]) continue;
-          const sp = Math.hypot(d.vx[i], d.vy[i]);
+          const sp = d.dim === 3 ? Math.hypot(d.vx[i], d.vy[i], d.vz[i]) : Math.hypot(d.vx[i], d.vy[i]);
           if (sp < DRIVEN_FLOOR) continue;         // undisturbed filler
           if (sp > v) v = sp;
           const t = d.px[i] * c.tangent[0] + d.py[i] * c.tangent[1];
@@ -297,7 +303,7 @@ export function stepCassettes(cassettes, d, now, dt, efficiency = 0.45) {
     // ---- propagation: consume columns as the detonation front reaches them -
     for (const col of c.columns) {
       if (col.fired) continue;
-      const r = Math.hypot(col.x - c.initX, col.y - c.initY);
+      const r = Math.hypot(col.x - c.initX, col.y - c.initY, col.z - c.initZ);
       if (now < c.initT + r / c.detVel) continue;
       col.fired = true;
       c.firedColumns++;
@@ -374,7 +380,7 @@ export function stepCassettes(cassettes, d, now, dt, efficiency = 0.45) {
       c.completeLogged = true;
       events.push({
         kind: 'era-complete', cassette: c,
-        text: `${c.label} fully functioned — ${(c.drivenMass * 1000).toFixed(0)} g of plate driven `
+        text: `${c.label} fully functioned — ${(c.drivenMass * (c.sym || 1) * 1000).toFixed(0)} g of plate driven `
           + `at ${c.vFront.toFixed(0)} / ${c.vBack.toFixed(0)} m/s`,
       });
     }

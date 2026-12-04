@@ -129,6 +129,20 @@ export const COMPOSITES = [
     notes: 'The filler of Soviet combination glacis armour, sandwiched between steel plates. It is not a "hard" armour material at all - a fifth the density of steel and a tenth its strength. Its value is as a low-impedance spacer: it costs the penetrator length and time, disrupts a shaped-charge jet across the impedance mismatch at each interface, and adds line-of-sight thickness for very little mass. Judge it by the areal-mass column, not by how much it stops on its own.',
   }),
 
+  // ---------------------------------------------------------------- wood
+  mat({
+    key: 'teak',
+    name: 'Teak (armour backing)',
+    class: 'composite', group: 'wood', uses: ['armour'], grade: 'C',
+    refs: [
+      'Teak (Tectona grandis), seasoned: rho ~0.65 g/cm3, compressive strength parallel to grain ~50-60 MPa, E ~10-12 GPa along the grain',
+    ],
+    rho: 650, E: 6e9, nu: 0.35, Y: 5e7, UTS: 9e7, epsF: 0.015, G0: 8000, BHN: 6, jcC: 0, Tm: 600,
+    cp: 1700, jcM: 1, brittle: 0.5, weibull: 10, compFail: false, erosionResist: 0.08,
+    color: '#8b6a45', color2: '#523d26',
+    notes: 'The timber backing bolted behind the belt armour of older battleships (Hood, the Queen Elizabeths and their contemporaries). It adds almost nothing to stopping a shell; it spread the load on the plate bolts and caught splinters. The model is isotropic, so the grain direction is not represented.',
+  }),
+
   // ---------------------------------------------------------------- core
   mat({
     key: 'alhoneycomb',

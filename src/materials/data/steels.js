@@ -35,6 +35,18 @@ export const STEELS = [
 
   // ---------------------------------------------------------------- steel-hard
   mat({
+    key: 'rhalate',
+    name: 'Late-war German rolled armour (brittle)',
+    class: 'metal', group: 'steel-rha', uses: ['armour'], grade: 'C',
+    refs: [
+      'Allied metallurgical examinations of captured 1944-45 German armour: molybdenum replaced by vanadium/chromium, high hardness, low impact toughness',
+    ],
+    rho: 7850, E: 2.1e11, nu: 0.29, Y: 1.0e9, UTS: 1.22e9, epsF: 0.09, G0: 15000, BHN: 330, jcC: 0.013,
+    Tm: 1793, cp: 477, jcM: 1.02, brittle: 0.3, weibull: 13, compFail: false, erosionResist: 0.98,
+    color: '#7f8796', color2: '#4c525e',
+    notes: 'Alloy shortages from 1944 left German plate as hard as before but much less tough. Hit by a shell it could not stop, it cracked and threw spall where earlier plate dented; Allied reports describe Panther glacis plates cracking around hits. Compare with RHA at the same thickness.',
+  }),
+  mat({
     key: 'armox440',
     name: 'Armox 440T',
     class: 'metal', group: 'steel-hard', uses: ['armour'], grade: 'A',
@@ -131,6 +143,111 @@ export const STEELS = [
     },
     color: '#9ba3b0', color2: '#565d6a',
     notes: 'Two steels roll-bonded into one plate: a ~600 BHN face to break the projectile and a tougher, softer back to catch what is left without cracking. The gradient is applied through the thickness, so the struck face and the rear face genuinely respond differently.',
+  }),
+
+  // ------------------------------------------------------------ steel-warship
+  // Battleship and cruiser armour of 1910-1945. These plates are far thicker
+  // than tank armour (150-650 mm) and were made to a different balance: a
+  // naval plate has to survive many hits without cracking through, so the
+  // homogeneous grades are softer and much tougher than tank RHA, and the
+  // face-hardened grades put a very hard, thin face on a soft, tough back.
+  // The figures are class-representative (grade C): naval acceptance data
+  // was quoted as ballistic limits against a reference shell, not as the
+  // tensile properties a continuum model wants, and individual makers and
+  // years varied widely. Relative quality follows the open-literature
+  // comparisons (N. Okun, "Table of armour types", navweaps.com), which put
+  // the 1930s-40s cemented grades within +-15 % of each other and the
+  // Japanese Vickers grades somewhat below.
+  mat({
+    key: 'kca',
+    name: 'Krupp cemented / Class A face-hardened naval armour',
+    class: 'metal', group: 'steel-warship', uses: ['armour'], grade: 'C',
+    refs: [
+      'Krupp cemented (KC) and US Class A practice: carburised face ~650 BHN, chilled layer to ~30-40 % of thickness, back ~220-240 BHN',
+      'N. Okun, Table of armour types (navweaps.com), quality ratings relative to US Class A',
+    ],
+    rho: 7850, E: 2.1e11, nu: 0.29, Y: 1.15e9, UTS: 1.4e9, epsF: 0.1, G0: 30000, BHN: 430, jcC: 0.013,
+    Tm: 1793, cp: 477, jcM: 1, brittle: 0.32, weibull: 18, compFail: false, erosionResist: 1.1,
+    gradient: {
+      Y: [[0, 1.6], [0.3, 1.25], [0.4, 0.6], [1, 0.52]],
+      UTS: [[0, 1.5], [0.3, 1.2], [0.4, 0.62], [1, 0.58]],
+      epsF: [[0, 0.35], [0.3, 0.7], [0.4, 2.0], [1, 2.4]],
+      G0: [[0, 0.5], [0.3, 0.8], [0.4, 2.2], [1, 2.6]],
+      brittle: [[0, 2.4], [0.3, 1.3], [0.4, 0.15], [1, 0.1]],
+    },
+    color: '#9da5b2', color2: '#59606c',
+    notes: 'The battleship belt and turret-face plate of both world wars: Krupp cemented (KC, KC n/A), Class A in US service. A carburised, chilled face breaks up or decaps an attacking shell; the thick soft back absorbs what gets through without cracking. Against a shell much smaller than the plate is thick the face does most of the work; against a shell that overmatches the plate the face cracks and the back is pushed out as a plug.',
+  }),
+  mat({
+    key: 'vh',
+    name: 'Vickers hardened (VH) face-hardened naval armour',
+    class: 'metal', group: 'steel-warship', uses: ['armour'], grade: 'C',
+    refs: [
+      'Japanese VH plate (Yamato class belt and turret faces): face-hardened without carburising, deep hard face',
+      'N. Okun, Table of armour types (navweaps.com): VH rated below contemporary KC and Class A, with brittle failure in thick plates',
+    ],
+    rho: 7850, E: 2.1e11, nu: 0.29, Y: 1.1e9, UTS: 1.32e9, epsF: 0.085, G0: 21000, BHN: 420, jcC: 0.013,
+    Tm: 1793, cp: 477, jcM: 1, brittle: 0.38, weibull: 14, compFail: false, erosionResist: 1.06,
+    gradient: {
+      Y: [[0, 1.45], [0.25, 1.2], [0.35, 0.6], [1, 0.55]],
+      UTS: [[0, 1.4], [0.25, 1.18], [0.35, 0.66], [1, 0.62]],
+      epsF: [[0, 0.4], [0.3, 0.75], [0.4, 1.7], [1, 1.9]],
+      G0: [[0, 0.6], [0.3, 0.8], [0.4, 1.8], [1, 2.0]],
+      brittle: [[0, 2.2], [0.35, 1.2], [0.45, 0.35], [1, 0.3]],
+    },
+    color: '#98a0ad', color2: '#575e6a',
+    notes: 'The 410 mm belt and 650 mm turret faces of the Yamato class. A deep-hardened face without the carburised skin of Krupp plate; very thick VH plates were prone to through-cracking, and the low Weibull modulus here gives them more scatter than cemented plate.',
+  }),
+  mat({
+    key: 'sts',
+    name: 'Special Treatment Steel (STS) / Class B naval armour',
+    class: 'metal', group: 'steel-warship', uses: ['armour'], grade: 'C',
+    refs: [
+      'US Navy STS and Class B: homogeneous Ni-Cr-Mo armour, ~220-250 BHN, high elongation',
+      'N. Okun, Table of armour types (navweaps.com)',
+    ],
+    rho: 7850, E: 2.07e11, nu: 0.29, Y: 6.4e8, UTS: 8.4e8, epsF: 0.24, G0: 95000, BHN: 240, jcC: 0.014,
+    Tm: 1793, cp: 477, jcM: 1.03, brittle: 0, weibull: 26, compFail: false, erosionResist: 0.88,
+    color: '#7f8896', color2: '#4c535f',
+    notes: 'Homogeneous naval armour: armour decks, turret tops and backing plates, and the structural splinter protection of US warships. Softer than tank RHA and far tougher - it dishes and tears rather than cracking - which is what a deck that must stay watertight after a hit needs.',
+  }),
+  mat({
+    key: 'wotan',
+    name: 'Wotan hart (Wh) homogeneous naval armour',
+    class: 'metal', group: 'steel-warship', uses: ['armour'], grade: 'C',
+    refs: [
+      'Krupp Wotan hart: homogeneous Ni-Cr-Mo armour, UTS ~85-95 kg/mm2, elongation ~20 %',
+      'N. Okun, Table of armour types (navweaps.com)',
+    ],
+    rho: 7850, E: 2.1e11, nu: 0.29, Y: 7.0e8, UTS: 9.0e8, epsF: 0.2, G0: 80000, BHN: 260, jcC: 0.014,
+    Tm: 1793, cp: 477, jcM: 1.03, brittle: 0, weibull: 26, compFail: false, erosionResist: 0.92,
+    color: '#7e8795', color2: '#4b525e',
+    notes: 'The German homogeneous armour of the Bismarck and Scharnhorst classes: armour decks, the sloped turtleback behind the belt, and turret roofs. A little harder than US Class B.',
+  }),
+  mat({
+    key: 'nvnc',
+    name: 'New Vickers non-cemented (NVNC / MNC) naval armour',
+    class: 'metal', group: 'steel-warship', uses: ['armour'], grade: 'C',
+    refs: [
+      'Japanese homogeneous naval armour (NVNC, later MNC Cu-alloyed), Class B equivalent',
+      'N. Okun, Table of armour types (navweaps.com)',
+    ],
+    rho: 7850, E: 2.07e11, nu: 0.29, Y: 6.2e8, UTS: 8.2e8, epsF: 0.21, G0: 80000, BHN: 235, jcC: 0.014,
+    Tm: 1793, cp: 477, jcM: 1.03, brittle: 0.03, weibull: 24, compFail: false, erosionResist: 0.87,
+    color: '#7d8694', color2: '#4a515d',
+    notes: 'Japanese homogeneous armour for decks, barbettes and lower belts; MNC was the copper-alloyed wartime variant. Broadly comparable with US Class B.',
+  }),
+  mat({
+    key: 'ducol',
+    name: 'High-tensile construction steel (Ducol / HTS)',
+    class: 'metal', group: 'steel-warship', uses: ['armour'], grade: 'C',
+    refs: [
+      'Ducol (D-quality) and US high-tensile steel (HTS) of the 1930s-40s: Y ~350-420 MPa, UTS ~600-650 MPa',
+    ],
+    rho: 7850, E: 2.07e11, nu: 0.29, Y: 3.9e8, UTS: 6.2e8, epsF: 0.26, G0: 110000, BHN: 180, jcC: 0.016,
+    Tm: 1793, cp: 477, jcM: 1.03, brittle: 0, weibull: 26, compFail: false, erosionResist: 0.75,
+    color: '#7a828f', color2: '#484f5a',
+    notes: 'Hull and bulkhead plating of cruisers and destroyers, and the "splinter protection" of lightly built ships. Structural steel, not armour: it keeps out blast and small fragments and little else.',
   }),
 
   // ---------------------------------------------------------------- steel-naval

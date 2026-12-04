@@ -130,6 +130,36 @@ export const PROJECTILE_TYPES = {
     },
   }),
 
+  apbc: T({
+    key: 'apbc', name: 'APBC — blunt-nosed AP, ballistic cap', family: 'kinetic',
+    desc: 'Hardened shot with a blunt, flattened head under a thin aerodynamic windscreen. Most Soviet rounds of this kind also carried a small charge and a base fuze (APBC-HE); a filler fraction of 0 makes it solid shot.',
+    mechanism: 'The blunt head bites into a sloped plate instead of skidding along it, so the round turns into the plate rather than glancing off. The price is more resistance at normal incidence and, with no soft cap, a hard head that can break up on face-hardened plate. With a charge, the base fuze bursts it after a delay, as for APHE.',
+    defaults: { caliber: 0.0762, ld: 3.5, mass: 6.5, velocity: 662, core: 'apsteel', filler: 'tnt', fillFrac: 0.30, fuzeDelay: 300e-6, noseFrac: 0.2 },
+    fuze: { kind: 'base-delay', delay: 300e-6, armThreshold: 4e5 },
+    build(c) {
+      const R = c.caliber / 2, L = c.ld * c.caliber, nl = L * c.noseFrac;
+      const wsLen = L * 0.42, x0 = -wsLen * 0.62;
+      // blunt head: a short nose ending in a flat about 0.6 R across
+      const body = profilePoly(bodyProfile('blunt', R, L, nl, R * 0.62), L, 34, x0);
+      const ws = profilePoly(bodyProfile('ogive', R * 0.96, wsLen, wsLen * 0.95, R * 0.06), wsLen, 24, 0);
+      const parts = [];
+      let fillerCentre;
+      if ((c.fillFrac ?? 0) > 0.01) {
+        const top = Math.max(c.fillFrac, 0.16);
+        const cavR = R * 0.4, cavX0 = x0 - L + L * 0.1, cavX1 = x0 - L + L * Math.min(top, 0.6);
+        parts.push({ poly: box(cavX0, cavX1, cavR), material: c.filler, role: 3, label: 'HE filler', diameter: cavR * 2 });
+        fillerCentre = [(cavX0 + cavX1) / 2, 0];
+      }
+      parts.push({ poly: ws, material: 'windscreen', role: 2, label: 'ballistic cap', diameter: c.caliber, hollow: 0.55 });
+      parts.push({ poly: body, material: c.core, role: 1, label: 'shot body', diameter: c.caliber });
+      return {
+        refDiameter: c.caliber, penDiameter: c.caliber, length: L - x0,
+        ...(fillerCentre ? { fillerCentre } : {}),
+        parts,
+      };
+    },
+  }),
+
   apcbc: T({
     key: 'apcbc', name: 'APCBC — capped, ballistic cap', family: 'kinetic',
     desc: 'APC with a thin aerodynamic windscreen over the penetrating cap.',
@@ -157,11 +187,13 @@ export const PROJECTILE_TYPES = {
     key: 'aphe', name: 'APHE — armour-piercing high explosive', family: 'kinetic',
     desc: 'Capped AP shell with a rear HE cavity and a base fuze on a delay.',
     mechanism: 'Penetrates as a kinetic round, then the base fuze functions after a set delay. If the shell is still intact and inside the target, the burst adds casing fragments and blast to whatever the penetration already did.',
-    defaults: { caliber: 0.088, ld: 3.9, mass: 10.20, velocity: 800, core: 'apsteel', cap: 'softcap', filler: 'compb', fillFrac: 0.32, fuzeDelay: 300e-6, noseFrac: 0.34 },
+    defaults: { caliber: 0.088, ld: 3.9, mass: 10.20, velocity: 800, core: 'apsteel', cap: 'softcap', capFrac: 0.18, filler: 'compb', fillFrac: 0.32, fuzeDelay: 300e-6, noseFrac: 0.34 },
     fuze: { kind: 'base-delay', delay: 300e-6, armThreshold: 4e5 },
     build(c) {
       const R = c.caliber / 2, L = c.ld * c.caliber, nl = L * c.noseFrac;
-      const capLen = L * 0.18;
+      // capFrac 0 is an uncapped shell (many Soviet and early-war rounds)
+      const capped = (c.capFrac ?? 0.18) > 0.01;
+      const capLen = capped ? L * (c.capFrac ?? 0.18) : 0;
       // A tangent ogive gives the shell a pointed nose and a smooth shoulder,
       // rather than the old hemisphere on a blunt-ended cylinder. The renderer
       // and mesher share these polygons; this is a generic game shell profile.
@@ -173,12 +205,43 @@ export const PROJECTILE_TYPES = {
       const body = profilePoly(ogive(R,nl), L, 48, -capLen * 0.5);
       const cavR = R * 0.55, cavX1 = -L * (1 - c.fillFrac) - capLen * 0.5, cavX0 = -L + L * 0.1 - capLen * 0.5;
       const cav = box(cavX0, cavX1, cavR);
-      const cap = profilePoly(ogive(R * 0.98,capLen * 1.4), capLen * 1.5, 40, 0);
+      const parts = [{ poly: cav, material: c.filler, role: 3, label: 'HE filler', diameter: cavR * 2 }];
+      if (capped) {
+        const cap = profilePoly(ogive(R * 0.98,capLen * 1.4), capLen * 1.5, 40, 0);
+        parts.push({ poly: cap, material: c.cap, role: 2, label: 'penetrating cap', diameter: c.caliber });
+      }
+      parts.push({ poly: body, material: c.core, role: 1, label: 'shell body', diameter: c.caliber });
       return {
         refDiameter: c.caliber, penDiameter: c.caliber, length: L + capLen * 0.5,
         fillerCentre: [(cavX0 + cavX1) / 2, 0],
+        parts,
+      };
+    },
+  }),
+
+  sapc: T({
+    key: 'sapc', name: 'SAP / CPC — semi-armour-piercing capped (naval common)', family: 'kinetic',
+    desc: 'A capped naval shell with a thinner wall and a much larger charge than AP ("common pointed capped" in British service, "SAP" in American). Made to get through cruiser and destroyer plating and burst inside.',
+    mechanism: 'It penetrates like a weaker APHE: the big cavity leaves less steel in the body, so against plate approaching its own calibre the body breaks up instead of getting through. The base fuze bursts it after its delay; naval delays are long (milliseconds), so against thin plating the burst happens metres beyond it.',
+    defaults: { caliber: 0.152, ld: 4.4, mass: 59, velocity: 762, core: 'steel4340', cap: 'softcap', capFrac: 0.16, filler: 'tnt', fillFrac: 0.62, fuzeDelay: 400e-6, noseFrac: 0.38 },
+    fuze: { kind: 'base-delay', delay: 400e-6, armThreshold: 4e5 },
+    build(c) {
+      const R = c.caliber / 2, L = c.ld * c.caliber, nl = L * c.noseFrac;
+      const capLen = L * (c.capFrac ?? 0.16);
+      const wsLen = L * 0.3;
+      const body = profilePoly(bodyProfile('ogive', R, L, nl, R * 0.3), L, 40, -capLen * 0.5 - wsLen * 0.6);
+      const base = -capLen * 0.5 - wsLen * 0.6 - L;
+      // a thinner wall than AP: the cavity is 0.62 R across against APHE's 0.55
+      const cavR = R * 0.62;
+      const cavX0 = base + L * 0.09, cavX1 = base + L * clampFrac(c.fillFrac, 0.62);
+      const cap = profilePoly(bodyProfile('round', R * 0.98, capLen * 1.5, capLen * 1.4, R * 0.5), capLen * 1.5, 20, -wsLen * 0.6);
+      const ws = profilePoly(bodyProfile('ogive', R * 0.96, wsLen, wsLen * 0.95, R * 0.06), wsLen, 24, 0);
+      return {
+        refDiameter: c.caliber, penDiameter: c.caliber, length: L + capLen * 0.5 + wsLen * 0.6,
+        fillerCentre: [(cavX0 + cavX1) / 2, 0],
         parts: [
-          { poly: cav, material: c.filler, role: 3, label: 'HE filler', diameter: cavR * 2 },
+          { poly: box(cavX0, cavX1, cavR), material: c.filler, role: 3, label: 'HE filler', diameter: cavR * 2 },
+          { poly: ws, material: 'windscreen', role: 2, label: 'ballistic cap', diameter: c.caliber, hollow: 0.55 },
           { poly: cap, material: c.cap, role: 2, label: 'penetrating cap', diameter: c.caliber },
           { poly: body, material: c.core, role: 1, label: 'shell body', diameter: c.caliber },
         ],
@@ -226,6 +289,42 @@ export const PROJECTILE_TYPES = {
         parts.push({ poly: p, material: c.sabot, role: 2, label: 'sabot petal', diameter: c.caliber, sabot: true, side: sgn });
       }
       return { refDiameter: c.caliber, penDiameter: c.coreD, length: L, parts };
+    },
+  }),
+
+  apheds: T({
+    key: 'apheds', name: 'APHEDS — AP high-explosive, discarding sabot (notional)', family: 'kinetic',
+    desc: 'A notional sub-calibre armour-piercing shell: a capped steel body with a small charge and a base fuze, carried down the bore in a discarding sabot. No service round of exactly this layout is documented; it puts the sabot of APDS on the shell of APHE.',
+    mechanism: 'Shedding the sabot after the muzzle lets the full bore accelerate a smaller shell to APDS-class velocity. It penetrates as a sub-calibre kinetic round and, if the body survives and is still in the target when the fuze runs out, it bursts. The cavity weakens the body, so it breaks up sooner against thick plate than a solid core of the same size.',
+    defaults: { caliber: 0.105, coreD: 0.06, coreLd: 4.2, mass: 4.6, velocity: 1250, core: 'apsteel', cap: 'softcap', capFrac: 0.16, filler: 'compb', fillFrac: 0.3, fuzeDelay: 300e-6, sabot: 'al7075', sabotRange: 1.4, noseFrac: 0.32 },
+    fuze: { kind: 'base-delay', delay: 300e-6, armThreshold: 4e5 },
+    sabot: { discardAt: 1.4, petals: 3, spread: 50 },
+    build(c) {
+      const r = c.coreD / 2, L = c.coreLd * c.coreD, nl = L * c.noseFrac;
+      const capLen = L * (c.capFrac ?? 0.16);
+      const body = profilePoly(bodyProfile('ogive', r, L, nl, r * 0.25), L, 36, -capLen * 0.5);
+      const base = -capLen * 0.5 - L;
+      const cavR = r * 0.5, cavX0 = base + L * 0.1, cavX1 = base + L * clampFrac(c.fillFrac, 0.3);
+      const cap = profilePoly(bodyProfile('round', r * 0.98, capLen * 1.5, capLen * 1.4, r * 0.5), capLen * 1.5, 20, 0);
+      const parts = [
+        { poly: box(cavX0, cavX1, cavR), material: c.filler, role: 3, label: 'HE filler', diameter: cavR * 2 },
+        { poly: cap, material: c.cap, role: 2, label: 'penetrating cap', diameter: c.coreD },
+        { poly: body, material: c.core, role: 1, label: 'shell body', diameter: c.coreD },
+      ];
+      // sabot petals round the body, as for APDS
+      const R = c.caliber / 2;
+      const s0 = base + L * 0.12, s1 = base + L * 0.72;
+      for (const sgn of [1, -1]) {
+        const p = ensureCCW(Float64Array.from([
+          s0, sgn * r * 0.95, s1, sgn * r * 0.95, s1, sgn * R, s0, sgn * R * 0.92,
+        ]));
+        parts.push({ poly: p, material: c.sabot, role: 2, label: 'sabot petal', diameter: c.caliber, sabot: true, side: sgn });
+      }
+      return {
+        refDiameter: c.caliber, penDiameter: c.coreD, length: L + capLen * 0.5,
+        fillerCentre: [(cavX0 + cavX1) / 2, 0],
+        parts,
+      };
     },
   }),
 
@@ -360,7 +459,7 @@ function clampFrac(f, dflt) {
   return Math.min(0.92, Math.max(0.1, v));
 }
 
-export const TYPE_ORDER = ['ap', 'apc', 'apcbc', 'aphe', 'apcr', 'apds', 'apfsds', 'he', 'heat', 'hesh'];
+export const TYPE_ORDER = ['ap', 'apc', 'apbc', 'apcbc', 'aphe', 'sapc', 'apcr', 'apds', 'apheds', 'apfsds', 'he', 'heat', 'hesh'];
 
 /** Full config for a type with user overrides applied. */
 export function makeProjectileConfig(typeKey, overrides = {}) {

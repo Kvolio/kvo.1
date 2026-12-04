@@ -4,6 +4,23 @@
  * than a scenario that ships with the tool.
  */
 
+import { AMMO } from './ammo.js';
+
+// ------------------------------------------------------------ compact form
+// Most vehicle presets are "this plate, that round": `vehicle()` writes one in
+// a line or two. `ammo` names an entry in the ammunition catalogue (ammo.js),
+// so the round fired at a preset and the round in the picker are the same
+// object; `shot` overrides a few of its numbers (a striking velocity at range,
+// for instance). Thickness is in millimetres here, metres in the scene.
+const L = (material, mm, slope, o = {}) => ({ material, thickness: mm / 1000, slope, height: 1.3, ...o });
+/** A seated crewman at life size (the figure's own 0.70 x 1.20 m box). */
+const crew = (label, x, y = -0.2) => ({ type: 'crew', x, y, w: 0.7, h: 1.2, label });
+const stowage = (label, x, y, w = 0.5, h = 0.4) => ({ type: 'ammo', x, y, w, h, label });
+const machinery = (label, x, y, w = 1.2, h = 1.0) => ({ type: 'engine', x, y, w, h, label });
+function vehicle(name, note, ammo, layers, modules = [], shot = {}) {
+  return { name, note, ammo, shot, scene: { layers, modules } };
+}
+
 export const PRESETS = {
   'single-plate': {
     name: 'Single RHA plate — 80 mm at 0°',
@@ -32,7 +49,7 @@ export const PRESETS = {
         { material: 'hha', thickness: 0.010, slope: 30, height: 0.9, label: 'screen' },
         { material: 'rha', thickness: 0.075, slope: 10, gap: 0.30, height: 1.2, label: 'main plate' },
       ],
-      modules: [{ type: 'crew', x: 0.75, y: 0.05, w: 0.34, h: 0.62, label: 'gunner' }],
+      modules: [{ type: 'crew', x: 0.84, y: -0.2, w: 0.7, h: 1.2, label: 'gunner' }],
     },
   },
   'ceramic-composite': {
@@ -61,9 +78,9 @@ export const PRESETS = {
         { material: 'aramid', thickness: 0.012, slope: 20, bonded: true, height: 1.2, label: 'spall liner' },
       ],
       modules: [
-        { type: 'crew', x: 0.62, y: 0.10, w: 0.30, h: 0.55, label: 'driver' },
+        { type: 'crew', x: 0.87, y: -0.2, w: 0.7, h: 1.2, label: 'driver' },
         { type: 'ammo', x: 0.72, y: -0.34, w: 0.36, h: 0.26, label: 'ready rack' },
-        { type: 'hydraulics', x: 0.55, y: -0.42, w: 0.16, h: 0.14 },
+        { type: 'hydraulics', x: 0.62, y: -0.42, w: 0.16, h: 0.14 },
       ],
     },
   },
@@ -87,7 +104,7 @@ export const PRESETS = {
     projectile: { type: 'hesh', velocity: 730, standoff: 1.0 },
     scene: {
       layers: [{ material: 'rha', thickness: 0.075, slope: 0, height: 1.1, label: 'plate' }],
-      modules: [{ type: 'crew', x: 0.45, y: 0.0, w: 0.32, h: 0.6, label: 'crew' }],
+      modules: [{ type: 'crew', x: 0.45, y: -0.2, w: 0.7, h: 1.2, label: 'crew' }],
     },
   },
   'aphe-interior': {
@@ -97,9 +114,9 @@ export const PRESETS = {
     scene: {
       layers: [{ material: 'rha', thickness: 0.045, slope: 15, height: 1.1, label: 'side plate' }],
       modules: [
-        { type: 'crew', x: 0.40, y: 0.12, w: 0.30, h: 0.50, label: 'loader' },
-        { type: 'ammo', x: 0.52, y: -0.30, w: 0.34, h: 0.26, label: 'stowage' },
-        { type: 'engine', x: 0.95, y: -0.05, w: 0.45, h: 0.55 },
+        { type: 'crew', x: 0.55, y: -0.2, w: 0.7, h: 1.2, label: 'loader' },
+        { type: 'ammo', x: 1.25, y: -0.32, w: 0.5, h: 0.4, label: 'stowage' },
+        { type: 'engine', x: 1.85, y: 0.0, w: 0.8, h: 0.7 },
       ],
     },
   },
@@ -123,7 +140,7 @@ export const PRESETS = {
           frontThickness: 0.003, chargeThickness: 0.006, backThickness: 0.003 },
         { material: 'rha', thickness: 0.090, slope: 60, gap: 0.10, height: 1.2, label: 'main plate' },
       ],
-      modules: [{ type: 'crew', x: 1.05, y: 0.05, w: 0.32, h: 0.52, label: 'driver' }],
+      modules: [{ type: 'crew', x: 1.05, y: -0.2, w: 0.7, h: 1.2, label: 'driver' }],
     },
   },
   'era-heavy-ke': {
@@ -137,7 +154,7 @@ export const PRESETS = {
         { material: 'hha', thickness: 0.050, slope: 55, gap: 0.08, height: 1.3, label: 'outer plate' },
         { material: 'rha', thickness: 0.070, slope: 55, gap: 0.06, height: 1.3, label: 'main backing' },
       ],
-      modules: [{ type: 'crew', x: 1.3, y: 0.05, w: 0.34, h: 0.55, label: 'crew' }],
+      modules: [{ type: 'crew', x: 1.3, y: -0.2, w: 0.7, h: 1.2, label: 'crew' }],
     },
   },
   'era-insensitive': {
@@ -163,7 +180,7 @@ export const PRESETS = {
         { material: 'wha', thickness: 0.040, slope: 0, height: 0.9, label: 'tungsten alloy' },
         { material: 'rha', thickness: 0.060, slope: 0, gap: 0.05, height: 1.1, label: 'RHA backing' },
       ],
-      modules: [{ type: 'crew', x: 0.85, y: 0.05, w: 0.32, h: 0.52, label: 'crew' }],
+      modules: [{ type: 'crew', x: 0.85, y: -0.2, w: 0.7, h: 1.2, label: 'crew' }],
     },
   },
 
@@ -191,7 +208,7 @@ export const PRESETS = {
         { material: 'rha', thickness: 0.020, slope: 68, bonded: true, height: 1.3, label: 'back plate' },
       ],
       modules: [
-        { type: 'crew', x: 1.25, y: 0.05, w: 0.34, h: 0.55, label: 'driver' },
+        { type: 'crew', x: 1.25, y: -0.2, w: 0.7, h: 1.2, label: 'driver' },
         { type: 'ammo', x: 1.70, y: -0.28, w: 0.36, h: 0.28, label: 'carousel' },
       ],
     },
@@ -209,7 +226,7 @@ export const PRESETS = {
         { material: 'rha', thickness: 0.050, slope: 68, bonded: true, height: 1.3, label: 'back plate' },
       ],
       modules: [
-        { type: 'crew', x: 1.30, y: 0.05, w: 0.34, h: 0.55, label: 'driver' },
+        { type: 'crew', x: 1.3, y: -0.2, w: 0.7, h: 1.2, label: 'driver' },
         { type: 'ammo', x: 1.75, y: -0.28, w: 0.36, h: 0.28, label: 'carousel' },
       ],
     },
@@ -228,7 +245,7 @@ export const PRESETS = {
         { material: 'rha', thickness: 0.050, slope: 68, bonded: true, height: 1.3, label: 'back plate' },
       ],
       modules: [
-        { type: 'crew', x: 1.40, y: 0.05, w: 0.34, h: 0.55, label: 'driver' },
+        { type: 'crew', x: 1.4, y: -0.2, w: 0.7, h: 1.2, label: 'driver' },
         { type: 'ammo', x: 1.85, y: -0.28, w: 0.36, h: 0.28, label: 'carousel' },
       ],
     },
@@ -239,7 +256,7 @@ export const PRESETS = {
     projectile: { type: 'apcbc', caliber: 0.090, mass: 11.0, velocity: 850, standoff: 1.5 },
     scene: {
       layers: [{ material: 'rha', thickness: 0.100, slope: 60, height: 1.3, label: 'glacis' }],
-      modules: [{ type: 'crew', x: 0.75, y: 0.05, w: 0.32, h: 0.52, label: 'driver' }],
+      modules: [{ type: 'crew', x: 0.92, y: -0.2, w: 0.7, h: 1.2, label: 'driver' }],
     },
   },
 
@@ -265,7 +282,7 @@ export const PRESETS = {
     scene: {
       layers: [{ material: 'rha', thickness: 0.100, slope: 9, height: 1.0, label: 'upper front plate' }],
       modules: [
-        { type: 'crew', x: 0.55, y: 0.10, w: 0.32, h: 0.55, label: 'driver' },
+        { type: 'crew', x: 0.55, y: -0.2, w: 0.7, h: 1.2, label: 'driver' },
         { type: 'ammo', x: 0.80, y: -0.28, w: 0.30, h: 0.24, label: 'hull stowage' },
       ],
     },
@@ -276,7 +293,7 @@ export const PRESETS = {
     projectile: { type: 'apcbc', caliber: 0.0765, mass: 7.65, velocity: 884, standoff: 1.4 },
     scene: {
       layers: [{ material: 'rha', thickness: 0.100, slope: 25, height: 0.9, label: 'nose plate' }],
-      modules: [{ type: 'crew', x: 0.60, y: 0.08, w: 0.32, h: 0.50, label: 'driver' }],
+      modules: [{ type: 'crew', x: 0.6, y: -0.2, w: 0.7, h: 1.2, label: 'driver' }],
     },
   },
   'tiger2-ufp': {
@@ -285,7 +302,7 @@ export const PRESETS = {
     projectile: { type: 'apcbc', caliber: 0.122, mass: 25.0, velocity: 795, standoff: 1.8 },
     scene: {
       layers: [{ material: 'rha', thickness: 0.150, slope: 50, height: 1.5, label: 'glacis' }],
-      modules: [{ type: 'crew', x: 0.85, y: 0.05, w: 0.34, h: 0.55, label: 'driver' }],
+      modules: [{ type: 'crew', x: 1, y: -0.2, w: 0.7, h: 1.2, label: 'driver' }],
     },
   },
   'panther-glacis': {
@@ -294,7 +311,7 @@ export const PRESETS = {
     projectile: { type: 'apcbc', caliber: 0.076, mass: 7.0, velocity: 792, standoff: 1.4 },
     scene: {
       layers: [{ material: 'rha', thickness: 0.080, slope: 55, height: 1.4, label: 'glacis' }],
-      modules: [{ type: 'crew', x: 0.70, y: 0.06, w: 0.32, h: 0.52, label: 'driver' }],
+      modules: [{ type: 'crew', x: 0.97, y: -0.2, w: 0.7, h: 1.2, label: 'driver' }],
     },
   },
   't34-glacis': {
@@ -303,7 +320,7 @@ export const PRESETS = {
     projectile: { type: 'apcbc', caliber: 0.075, mass: 6.8, velocity: 790, standoff: 1.4 },
     scene: {
       layers: [{ material: 'rha', thickness: 0.045, slope: 60, height: 1.2, label: 'glacis' }],
-      modules: [{ type: 'ammo', x: 0.62, y: -0.26, w: 0.32, h: 0.24, label: 'hull ammunition' }],
+      modules: [{ type: 'ammo', x: 0.73, y: -0.26, w: 0.32, h: 0.24, label: 'hull ammunition' }],
     },
   },
   'is2-ufp': {
@@ -312,7 +329,7 @@ export const PRESETS = {
     projectile: { type: 'apcbc', caliber: 0.088, mass: 10.2, velocity: 1000, standoff: 1.6 },
     scene: {
       layers: [{ material: 'rha', thickness: 0.120, slope: 60, height: 1.4, label: 'upper front plate' }],
-      modules: [{ type: 'crew', x: 0.80, y: 0.05, w: 0.32, h: 0.52, label: 'driver' }],
+      modules: [{ type: 'crew', x: 0.99, y: -0.2, w: 0.7, h: 1.2, label: 'driver' }],
     },
   },
   'sherman-glacis': {
@@ -322,7 +339,7 @@ export const PRESETS = {
     scene: {
       layers: [{ material: 'rha', thickness: 0.0635, slope: 47, height: 1.3, label: 'glacis' }],
       modules: [
-        { type: 'crew', x: 0.62, y: 0.10, w: 0.30, h: 0.50, label: 'driver' },
+        { type: 'crew', x: 0.87, y: -0.2, w: 0.7, h: 1.2, label: 'driver' },
         { type: 'ammo', x: 0.88, y: -0.30, w: 0.30, h: 0.22, label: 'wet stowage' },
       ],
     },
@@ -333,7 +350,7 @@ export const PRESETS = {
     projectile: { type: 'apcbc', caliber: 0.075, mass: 6.8, velocity: 790, standoff: 1.2 },
     scene: {
       layers: [{ material: 'rha', thickness: 0.080, slope: 0, height: 1.0, label: 'front plate' }],
-      modules: [{ type: 'crew', x: 0.50, y: 0.08, w: 0.30, h: 0.50, label: 'driver' }],
+      modules: [{ type: 'crew', x: 0.5, y: -0.2, w: 0.7, h: 1.2, label: 'driver' }],
     },
   },
   'tiger1-side-skirt': {
@@ -358,7 +375,7 @@ export const PRESETS = {
     scene: {
       layers: [{ material: 'rha', thickness: 0.250, slope: 15, height: 1.2, label: 'casemate front' }],
       modules: [
-        { type: 'crew', x: 0.75, y: 0.05, w: 0.34, h: 0.55, label: 'gunner' },
+        { type: 'crew', x: 0.75, y: -0.2, w: 0.7, h: 1.2, label: 'gunner' },
         { type: 'ammo', x: 1.15, y: -0.30, w: 0.36, h: 0.26, label: '12.8 cm stowage' },
       ],
     },
@@ -369,7 +386,7 @@ export const PRESETS = {
     projectile: { type: 'apcbc', caliber: 0.100, mass: 15.88, velocity: 895, standoff: 1.6 },
     scene: {
       layers: [{ material: 'rha', thickness: 0.200, slope: 55, height: 1.6, label: 'upper glacis' }],
-      modules: [{ type: 'crew', x: 0.95, y: 0.05, w: 0.34, h: 0.55, label: 'driver' }],
+      modules: [{ type: 'crew', x: 1.12, y: -0.2, w: 0.7, h: 1.2, label: 'driver' }],
     },
   },
   'is2-vs-128': {
@@ -379,7 +396,7 @@ export const PRESETS = {
     scene: {
       layers: [{ material: 'rha', thickness: 0.120, slope: 60, height: 1.4, label: 'upper front plate' }],
       modules: [
-        { type: 'crew', x: 0.80, y: 0.05, w: 0.32, h: 0.52, label: 'driver' },
+        { type: 'crew', x: 0.99, y: -0.2, w: 0.7, h: 1.2, label: 'driver' },
         { type: 'ammo', x: 1.15, y: -0.28, w: 0.34, h: 0.24, label: 'hull stowage' },
       ],
     },
@@ -391,7 +408,7 @@ export const PRESETS = {
     scene: {
       layers: [{ material: 'rha', thickness: 0.102, slope: 46, height: 1.3, label: 'glacis' }],
       modules: [
-        { type: 'crew', x: 0.62, y: 0.08, w: 0.30, h: 0.50, label: 'driver' },
+        { type: 'crew', x: 0.87, y: -0.2, w: 0.7, h: 1.2, label: 'driver' },
         { type: 'ammo', x: 0.95, y: -0.30, w: 0.32, h: 0.24, label: 'hull stowage' },
       ],
     },
@@ -402,7 +419,7 @@ export const PRESETS = {
     projectile: { type: 'apfsds', caliber: 0.115, rodD: 0.030, rodLd: 12, mass: 5.5, velocity: 1615, core: 'apsteel', standoff: 2.4 },
     scene: {
       layers: [{ material: 'cast', thickness: 0.110, slope: 60, height: 1.3, label: 'cast glacis' }],
-      modules: [{ type: 'crew', x: 0.75, y: 0.05, w: 0.32, h: 0.52, label: 'driver' }],
+      modules: [{ type: 'crew', x: 0.92, y: -0.2, w: 0.7, h: 1.2, label: 'driver' }],
     },
   },
   'centurion-glacis': {
@@ -412,7 +429,7 @@ export const PRESETS = {
     scene: {
       layers: [{ material: 'rha', thickness: 0.076, slope: 57, height: 1.3, label: 'glacis' }],
       modules: [
-        { type: 'crew', x: 0.60, y: 0.08, w: 0.30, h: 0.50, label: 'driver' },
+        { type: 'crew', x: 0.93, y: -0.2, w: 0.7, h: 1.2, label: 'driver' },
         { type: 'ammo', x: 0.95, y: -0.28, w: 0.32, h: 0.24, label: 'hull stowage' },
       ],
     },
@@ -424,7 +441,7 @@ export const PRESETS = {
     scene: {
       layers: [{ material: 'rha', thickness: 0.070, slope: 60, height: 1.2, label: 'glacis' }],
       modules: [
-        { type: 'crew', x: 0.60, y: 0.08, w: 0.30, h: 0.50, label: 'driver' },
+        { type: 'crew', x: 0.6, y: -0.2, w: 0.7, h: 1.2, label: 'driver' },
         { type: 'ammo', x: 0.92, y: -0.28, w: 0.32, h: 0.24, label: 'hull ammunition rack' },
       ],
     },
@@ -440,7 +457,7 @@ export const PRESETS = {
     projectile: { type: 'apcbc', caliber: 0.100, mass: 15.88, velocity: 895, standoff: 1.4 },
     scene: {
       layers: [{ material: 'cast', thickness: 0.200, slope: 0, height: 2.0, label: 'turret front', shape: 'convex', radius: 1.0 }],
-      modules: [{ type: 'crew', x: 0.85, y: 0.0, w: 0.40, h: 0.55, label: 'gunner' }],
+      modules: [{ type: 'crew', x: 0.94, y: -0.2, w: 0.7, h: 1.2, label: 'gunner' }],
     },
   },
   'panther-mantlet': {
@@ -461,9 +478,351 @@ export const PRESETS = {
         { material: 'hha', thickness: 0.020, slope: 20, height: 1.2, label: 'curved appliqué', shape: 'convex', radius: 0.8 },
         { material: 'rha', thickness: 0.060, slope: 20, gap: 0.25, height: 1.4, label: 'hull plate' },
       ],
-      modules: [{ type: 'crew', x: 0.75, y: 0.0, w: 0.35, h: 0.50, label: 'driver' }],
+      modules: [{ type: 'crew', x: 0.9, y: -0.2, w: 0.7, h: 1.2, label: 'driver' }],
     },
   },
+
+  // =================================================================
+  // SECOND WORLD WAR - GERMANY
+  // =================================================================
+  'panzer3-l-front': vehicle('Panzer III Ausf. L — spaced front, 20 + 50 mm',
+    'A 20 mm plate hung 100 mm ahead of the 50 mm face-hardened driver’s plate, added in 1942 when the T-34 and KV arrived. Fired on by the T-34’s 76 mm gun.',
+    'br350a',
+    [L('rha', 20, 9, { label: 'spaced plate', height: 0.7 }), L('fha', 50, 9, { gap: 0.1, label: 'driver’s plate' })],
+    [crew('driver', 0.8)]),
+  'stug3g-front': vehicle('StuG III Ausf. G — superstructure front, 30 + 50 mm',
+    'A 30 mm plate bolted over the 50 mm front: 80 mm in two pieces, which is not the same as 80 mm in one. Fired on by the ZiS-2’s 57 mm shot.',
+    '57mm-br271',
+    [L('rha', 30, 10, { label: 'bolted appliqué' }), L('fha', 50, 10, { label: 'superstructure front' })],
+    [crew('gunner', 0.8)]),
+  'pz4h-side-skirt': vehicle('Panzer IV Ausf. H — hull side behind Schürzen, 5 + 30 mm',
+    'The 5 mm skirts were hung against anti-tank rifles and shaped charges. Against a 45 mm armour-piercing shell they barely register: the 30 mm side does all the work.',
+    '45mm-br240',
+    [L('mild', 5, 0, { label: 'Schürzen', height: 1.0 }), L('rha', 30, 0, { gap: 0.38, label: 'hull side' })],
+    [crew('radio operator', 1.0)]),
+  'pz38t-front': vehicle('Panzer 38(t) — front plate, 25 mm at 17°',
+    'A Czech light tank that the Wehrmacht used into 1942. Riveted face-hardened plate, thin by any later standard.',
+    '45mm-br240',
+    [L('fha', 25, 17, { label: 'front plate', height: 0.9 })],
+    [crew('driver', 0.75)]),
+  'panther-turret-front': vehicle('Panther — turret front, 100 mm at 11°',
+    'The flat turret face beside the mantlet. Compare with the glacis: thicker, barely sloped, and the easier target.',
+    'm62-apcbc',
+    [L('rha', 100, 11, { label: 'turret front', height: 0.9 })],
+    [crew('gunner', 0.85)]),
+  'panther-side': vehicle('Panther — upper hull side, 40 mm at 40°',
+    'The Panther’s weakness: thin sides. A T-34’s 76 mm gun gets through here at ranges where it has no chance at the front.',
+    'br350a',
+    [L('rha', 40, 40, { label: 'upper hull side' })],
+    [stowage('side sponson stowage', 0.75, -0.05, 0.5, 0.45)]),
+  'panther-late-glacis': vehicle('Panther (1944-45) — glacis in brittle late-war plate, 80 mm at 55°',
+    'The same plate as the Panther glacis preset, in the harder, less tough steel German mills made once molybdenum ran short. Run both against the same round and compare the cracking and the spall.',
+    '17pdr-apcbc',
+    [L('rhalate', 80, 55, { label: 'glacis (late-war plate)', height: 1.4 })],
+    [crew('driver', 1.0)]),
+  'tiger2-turret': vehicle('Tiger II — production turret front, 180 mm at 9°',
+    'The thickest plate on the tank, and nearly vertical. Fired on by the IS-2’s blunt 122 mm shell.',
+    'br471b-aphe-game',
+    [L('rha', 180, 9, { label: 'turret front', height: 1.0 })],
+    [crew('gunner', 0.95)]),
+  'tiger2-side': vehicle('Tiger II — hull side, 80 mm at 25°',
+    'Where a T-34-85 crew was told to aim.',
+    'br365',
+    [L('rha', 80, 25, { label: 'hull side' })],
+    [stowage('hull ammunition', 0.75, -0.05, 0.6, 0.45)]),
+  'jagdpanther-glacis': vehicle('Jagdpanther — glacis, 80 mm at 55°',
+    'The Panther glacis on a casemate tank destroyer. Fired on by the 76 mm HVAP round, whose carbide core dislikes slopes.',
+    'm93-hvap',
+    [L('rha', 80, 55, { label: 'glacis', height: 1.4 })],
+    [crew('driver', 1.0)]),
+  'elefant-front': vehicle('Elefant — hull front, 100 + 100 mm at 12°',
+    'A 100 mm plate bolted over a 100 mm face-hardened front: 200 mm that nothing on the Eastern Front could get through in 1943 except the 152 mm guns.',
+    'br540',
+    [L('rha', 100, 12, { label: 'bolted appliqué' }), L('fha', 100, 12, { label: 'hull front' })],
+    [crew('driver', 0.9)]),
+  'hetzer-glacis': vehicle('Jagdpanzer 38(t) Hetzer — glacis, 60 mm at 60°',
+    'A small tank destroyer whose sharply angled 60 mm glacis does as much work as 120 mm of vertical plate.',
+    'm61-apcbc',
+    [L('rha', 60, 60, { label: 'glacis', height: 1.2 })],
+    [crew('driver', 0.95)]),
+  'maus-turret': vehicle('Maus — cast turret front, 240 mm',
+    'The prototype super-heavy tank’s curved turret face. The curve means the angle a round meets depends on where it lands.',
+    'br471b-aphe-game',
+    [L('cast', 240, 0, { label: 'turret front', height: 1.1, shape: 'convex', radius: 1.1 })],
+    [crew('gunner', 1.1)]),
+
+  // =================================================================
+  // SECOND WORLD WAR - SOVIET UNION
+  // =================================================================
+  'kv1-front': vehicle('KV-1 (1941) — driver’s plate, 75 mm at 30°',
+    'The tank that the German 37 mm gun could not hurt. Fire the "door knocker" at it, then try the 8.8 cm.',
+    '37mm-pzgr-pak36',
+    [L('rha', 75, 30, { label: 'driver’s plate' })],
+    [crew('driver', 0.85)]),
+  't34-turret-1942': vehicle('T-34 (1942) — cast turret front, 52 mm',
+    'The early cast turret: cheaper to make than the welded one and a little weaker for its thickness.',
+    '5cm-pzgr39-kwk39',
+    [L('cast', 52, 15, { label: 'turret front', height: 0.9, shape: 'convex', radius: 0.8 })],
+    [crew('commander-gunner', 0.75)]),
+  't3485-turret': vehicle('T-34-85 — cast turret front, 90 mm',
+    'The enlarged three-man turret. Fired on by the Panzer IV’s long 7.5 cm gun.',
+    'kwk40-pzgr39',
+    [L('cast', 90, 0, { label: 'turret front', height: 0.9, shape: 'convex', radius: 0.9 })],
+    [crew('gunner', 0.85)]),
+  'su100-front': vehicle('SU-100 — glacis, 75 mm at 50°',
+    'A tank destroyer built on the T-34 hull with a thicker glacis. Fired on by the Tiger II’s 8.8 cm.',
+    'kwk43-pzgr39',
+    [L('rha', 75, 50, { label: 'glacis', height: 1.4 })],
+    [crew('driver', 0.95)]),
+  'is2-turret': vehicle('IS-2 — cast turret front, 100 mm',
+    'The heavy tank’s turret face. The 8.8 cm KwK 43 shot it from distances the IS-2 could not reply at.',
+    'kwk43-pzgr39',
+    [L('cast', 100, 0, { label: 'turret front', height: 1.0, shape: 'convex', radius: 0.95 })],
+    [crew('gunner', 0.9)]),
+  'isu152-front': vehicle('ISU-152 — casemate front, 90 mm at 30°',
+    'A heavy assault gun on the IS hull. Fired on by the Panther’s 7.5 cm.',
+    'kwk42-pzgr39',
+    [L('rha', 90, 30, { label: 'casemate front' })],
+    [crew('driver', 0.85)]),
+
+  // =================================================================
+  // SECOND WORLD WAR - BRITAIN, UNITED STATES, JAPAN
+  // =================================================================
+  'matilda2-front': vehicle('Matilda II — cast nose, 78 mm',
+    'In 1940-41 the Matilda was immune to every German tank and anti-tank gun except the 8.8 cm. Fire the 37 mm at it.',
+    '37mm-pzgr-pak36',
+    [L('cast', 78, 0, { label: 'nose', height: 0.9 })],
+    [crew('driver', 0.75)]),
+  'valentine-front': vehicle('Valentine — front plate, 60 mm',
+    'Small, slow and well protected for its size.',
+    '5cm-pzgr39-kwk39',
+    [L('rha', 60, 0, { label: 'front plate', height: 0.9 })],
+    [crew('driver', 0.75)]),
+  'cromwell-front': vehicle('Cromwell — hull front, 64 mm',
+    'A fast cruiser tank with a flat, unangled front plate.',
+    'kwk40-pzgr39',
+    [L('rha', 64, 0, { label: 'hull front', height: 0.9 })],
+    [crew('driver', 0.75)]),
+  'churchill7-front': vehicle('Churchill VII — hull front, 152 mm',
+    'The most heavily armoured Allied tank in service, achieved with plate thickness alone and no slope.',
+    'kwk43-pzgr39',
+    [L('rha', 152, 0, { label: 'hull front', height: 1.0 })],
+    [crew('driver', 0.85)]),
+  'jumbo-glacis': vehicle('M4A3E2 "Jumbo" — glacis, 38 + 64 mm at 47°',
+    'An assault Sherman with a 38 mm plate welded over the glacis: 102 mm at 47°, about 150 mm along the line of sight.',
+    'kwk42-pzgr39',
+    [L('rha', 38, 47, { label: 'appliqué', height: 1.4 }), L('rha', 64, 47, { label: 'glacis', height: 1.4 })],
+    [crew('driver', 1.0)]),
+  'sherman-side': vehicle('M4 Sherman — hull side, 38 mm',
+    'Vertical and thin: the side of a Sherman was within reach of almost every German gun.',
+    'kwk40-pzgr39',
+    [L('rha', 38, 0, { label: 'hull side' })],
+    [stowage('sponson ammunition', 0.55, -0.05, 0.55, 0.5)]),
+  'm5-stuart-glacis': vehicle('M5 Stuart — glacis, 29 mm at 48°',
+    'A light tank’s glacis: angled, but thin enough that a 47 mm shell can still get through.',
+    '47mm-type1-ap',
+    [L('rha', 29, 48, { label: 'glacis', height: 1.0 })],
+    [crew('driver', 0.85)]),
+  'chiha-front': vehicle('Type 97 Chi-Ha — front plate, 25 mm at 10°',
+    'Japan’s standard medium tank: armour proof against heavy machine guns, not against anti-tank guns.',
+    'm51-apc-game',
+    [L('fha', 25, 10, { label: 'front plate', height: 0.8 })],
+    [crew('driver', 0.7)]),
+
+  // =================================================================
+  // COLD WAR
+  // =================================================================
+  't62-ufp': vehicle('T-62 — glacis, 100 mm at 60°',
+    'The last all-steel Soviet medium-tank glacis. Fired on by the British L28 APDS.',
+    'l28-apds',
+    [L('rha', 100, 60, { label: 'glacis', height: 1.4 })],
+    [crew('driver', 1.05)]),
+  't55-turret': vehicle('T-55 — cast turret front, 200 mm',
+    'A thick, rounded cast turret. The curve changes the angle of attack across its face.',
+    'l52-apds-game',
+    [L('cast', 200, 0, { label: 'turret front', height: 1.0, shape: 'convex', radius: 1.0 })],
+    [crew('gunner', 1.0)]),
+  'm60a1-glacis': vehicle('M60A1 — cast glacis, 109 mm at 65°',
+    'About 260 mm along the line of sight from a single thick cast piece. Fired on by the T-62’s steel rod.',
+    '3bm6',
+    [L('cast', 109, 65, { label: 'glacis', height: 1.4 })],
+    [crew('driver', 1.15)]),
+  'amx30-glacis': vehicle('AMX-30 — glacis, 79 mm at 68°',
+    'A design that traded armour for speed and a small silhouette.',
+    '100mm-3bm8',
+    [L('rha', 79, 68, { label: 'glacis', height: 1.4 })],
+    [crew('driver', 1.15)]),
+  'chieftain-glacis': vehicle('Chieftain — glacis, ~85 mm at 72° (approximate)',
+    'A very steep glacis: thin plate, long line of sight. The thickness is the commonly quoted approximate figure.',
+    '3bm15',
+    [L('rha', 85, 72, { label: 'glacis', height: 1.5 })],
+    [crew('driver (reclined)', 1.25)]),
+  'centurion-turret': vehicle('Centurion — cast turret front, 152 mm',
+    'The turret face of the tank that fought from Korea to the Golan.',
+    'br412d',
+    [L('cast', 152, 0, { label: 'turret front', height: 1.0, shape: 'convex', radius: 1.0 })],
+    [crew('gunner', 1.0)]),
+
+  // =================================================================
+  // LIGHT ARMOUR
+  // =================================================================
+  'm113-side': vehicle('M113 — hull side, 44 mm aluminium',
+    'An aluminium armoured box: proof against rifle fire and splinters, not against a 30 mm cannon.',
+    '30mm-3ubr8',
+    [L('al5083', 44, 0, { label: 'hull side', height: 1.0 })],
+    [crew('infantryman', 0.6)]),
+  'bmp1-lower-front': vehicle('BMP-1 — lower front, 19 mm at 57°',
+    'A steel IFV hull. Fired on by the Bradley’s 25 mm APDS.',
+    '25mm-m791',
+    [L('hha', 19, 57, { label: 'lower front', height: 0.9 })],
+    [crew('driver', 0.85)]),
+  'bmp2-side': vehicle('BMP-2 — hull side, 16 mm',
+    'Vertical, thin, and full of infantry and fuel.',
+    '25mm-m791',
+    [L('hha', 16, 0, { label: 'hull side', height: 0.9 })],
+    [crew('infantryman', 0.55)]),
+  'bradley-side': vehicle('M2 Bradley — spaced steel over aluminium',
+    'A steel appliqué standing off the aluminium hull: the spacing yaws and breaks up small-calibre rounds before they reach the hull.',
+    '30mm-3ubr8',
+    [L('hha', 6.35, 0, { label: 'spaced steel', height: 0.9 }), L('al5083', 25.4, 0, { gap: 0.1, label: 'hull side', height: 1.0 })],
+    [crew('infantryman', 0.7)]),
+  'btr80-side': vehicle('BTR-80 — hull side, 7 mm at 15°',
+    'Wheeled APC plate: proof against rifle fire only.',
+    '25mm-m791',
+    [L('hha', 7, 15, { label: 'hull side', height: 0.9 })],
+    [crew('infantryman', 0.55)]),
+  'engine-deck-dive': vehicle('Tank engine deck — 20 mm, struck from a 30° dive',
+    'The top of a tank is thin. A 30 mm uranium-cored round from a diving aircraft meets it at 60° from the plate normal.',
+    '30mm-pgu14',
+    [L('rha', 20, 60, { label: 'engine deck', height: 1.4 })],
+    [machinery('powerpack', 1.05, -0.1, 1.0, 0.7)]),
+
+  // =================================================================
+  // MODERN (NOTIONAL ARRAYS)
+  // Modern tank armour is classified. These are illustrative arrays of the
+  // published kinds, not the armour of any particular tank.
+  // =================================================================
+  'notional-ceramic-turret': vehicle('Notional ceramic turret array (Chobham-type)',
+    'Steel, a ceramic layer, a rubber interlayer and a thick backing. An illustration of the type, not the armour of any tank.',
+    '3bm42-mango',
+    [L('hha', 50, 0, { label: 'outer plate', height: 1.0 }), L('alumina', 40, 0, { gap: 0.02, label: 'ceramic', height: 1.0 }),
+      L('rha', 20, 0, { bonded: true, label: 'ceramic backing', height: 1.0 }), L('rubber', 10, 0, { bonded: true, label: 'interlayer', height: 1.0 }),
+      L('hha', 20, 0, { bonded: true, label: 'flyer plate', height: 1.0 }), L('rha', 60, 0, { gap: 0.05, label: 'backing', height: 1.0 })],
+    [crew('gunner', 1.0)]),
+  'notional-du-insert': vehicle('Notional uranium-insert array',
+    'A dense metal layer inside a steel array: heavy for its thickness, very effective per millimetre. Illustrative.',
+    '3bm46-svinets',
+    [L('hha', 60, 0, { label: 'outer plate', height: 1.0 }), L('du', 25, 0, { gap: 0.02, label: 'dense insert', height: 1.0 }),
+      L('rubber', 8, 0, { bonded: true, label: 'interlayer', height: 1.0 }), L('rha', 25, 0, { bonded: true, label: 'insert backing', height: 1.0 }),
+      L('rha', 80, 0, { gap: 0.08, label: 'backing', height: 1.0 })],
+    [crew('gunner', 1.0)]),
+  'notional-heavy-era-glacis': vehicle('Notional heavy ERA over a steel-textolite glacis',
+    'A heavy reactive cassette in front of a T-72-style 80 + 105 + 20 mm glacis. Fired on by a long uranium rod.',
+    'm829a1',
+    [{ kind: 'era', label: 'heavy cassette', plate: 'hha', slope: 68, height: 1.2, frontThickness: 0.015, chargeThickness: 0.010, backThickness: 0.005 },
+      L('rha', 80, 68, { gap: 0.04, label: 'outer steel', height: 1.5 }), L('textolite', 105, 68, { bonded: true, label: 'textolite', height: 1.5 }),
+      L('rha', 20, 68, { bonded: true, label: 'inner steel', height: 1.5 })],
+    [crew('driver', 1.4)]),
+
+  // =================================================================
+  // NAVAL - BATTLESHIPS
+  // Belts are 3-4 m tall; only the region round the hit is simulated. The
+  // magazines and machinery behind them are drawn a few metres in, where
+  // they were. Angles are from the vertical, as everywhere here; a deck hit
+  // by a shell falling at 25 degrees is at 65 degrees.
+  // =================================================================
+  'iowa-belt': vehicle('Iowa — inclined internal belt, 307 mm Class A at 19°',
+    'The outer hull is 38 mm of STS; behind it the 307 mm Class A belt leans out at 19° on a 22 mm backing. Fired on by the Yamato’s 46 cm shell at point blank.',
+    '46cm-type91',
+    [L('sts', 38, 0, { label: 'outer hull (STS)', height: 3.0 }), L('kca', 307, 19, { gap: 0.6, label: 'belt (Class A)', height: 3.0 }),
+      L('sts', 22, 19, { label: 'belt backing (STS)', height: 3.0 })],
+    [stowage('powder magazine', 3.4, -0.2, 1.6, 1.4)]),
+  'iowa-turret-face': vehicle('Iowa — turret face, 432 mm Class B on 64 mm STS at 36°',
+    'The thickest armour on the ship is homogeneous, not face-hardened: at this thickness a hard face cracked through rather than helping.',
+    '46cm-type91',
+    [L('sts', 432, 36, { label: 'face plate (Class B)', height: 2.6 }), L('sts', 64, 36, { label: 'backing (STS)', height: 2.6 })],
+    [crew('gun crew', 2.0)]),
+  'iowa-deck': vehicle('Iowa — decks under a plunging 16-inch shell',
+    'A bomb deck, 2.4 m of air, then the main armour deck: 121 mm Class B on 32 mm STS. The shell falls at 25° (65° from the deck normal) at the reduced speed of a long-range hit.',
+    '16in-mk8',
+    [L('sts', 38, 65, { label: 'bomb deck (STS)', height: 2.6 }), L('sts', 121, 65, { gap: 2.4, label: 'armour deck (Class B)', height: 2.6 }),
+      L('sts', 32, 65, { label: 'deck backing (STS)', height: 2.6 })],
+    [machinery('machinery space', 6.4, -0.2, 2.0, 1.6)], { velocity: 500 }),
+  'yamato-belt': vehicle('Yamato — main belt, 410 mm VH at 20°',
+    'The belt of the largest battleship built. Fired on by the Iowa’s super-heavy shell at point blank; try it at a reduced striking velocity too.',
+    '16in-mk8',
+    [L('vh', 410, 20, { label: 'belt (VH)', height: 3.4 })],
+    [stowage('magazine', 2.8, -0.2, 1.6, 1.4)]),
+  'yamato-turret-face': vehicle('Yamato — turret face, 650 mm VH at 45°',
+    'The thickest armour plate ever fitted to a ship: more than 900 mm along the line of sight.',
+    '16in-mk8',
+    [L('vh', 650, 45, { label: 'turret face (VH)', height: 2.8 })],
+    [crew('gun crew', 2.4)]),
+  'yamato-deck': vehicle('Yamato — armour deck, 200 mm NVNC under a plunging shell',
+    'A thick homogeneous deck struck at 65° by a 16-inch shell at long-range speed.',
+    '16in-mk8',
+    [L('nvnc', 200, 65, { label: 'armour deck (NVNC)', height: 2.6 })],
+    [machinery('machinery space', 2.6, -0.2, 2.0, 1.6)], { velocity: 480 }),
+  'bismarck-belt': vehicle('Bismarck — 320 mm belt and 110 mm turtleback',
+    'A vertical KC belt with a sloped Wotan deck behind it: a shell that gets through the belt still has to cross the slope at a steep angle. Fired on by a British 15-inch shell.',
+    '15in-mk17b',
+    [L('kca', 320, 0, { label: 'main belt (KC n/A)', height: 3.0 }), L('wotan', 110, 68, { gap: 1.4, label: 'turtleback slope (Wh)', height: 2.4 })],
+    [machinery('machinery space', 4.2, -0.3, 2.0, 1.6)]),
+  'kgv-belt': vehicle('King George V — main belt, 374 mm cemented',
+    'A thick vertical belt. Fired on by the Bismarck’s 38 cm shell.',
+    '38cm-psgr',
+    [L('kca', 374, 0, { label: 'belt (cemented)', height: 3.2 })],
+    [stowage('magazine', 2.6, -0.2, 1.6, 1.4)]),
+  'scharnhorst-belt': vehicle('Scharnhorst — 350 mm belt and 105 mm slope',
+    'The North Cape match-up: Duke of York’s 14-inch shell against the Scharnhorst’s belt and the sloped deck behind it.',
+    '14in-mk7b',
+    [L('kca', 350, 0, { label: 'main belt (KC n/A)', height: 3.0 }), L('wotan', 105, 68, { gap: 1.4, label: 'slope (Wh)', height: 2.4 })],
+    [machinery('boiler room', 4.0, -0.3, 2.0, 1.6)]),
+  'qe-belt': vehicle('Queen Elizabeth class — 330 mm KC belt on teak (approximate)',
+    'A First World War belt: cemented plate bolted over a timber backing and the hull plating. The teak thickness is approximate.',
+    '38cm-psgr',
+    [L('kca', 330, 0, { label: 'belt (KC)', height: 3.0 }), L('teak', 150, 0, { label: 'teak backing', height: 3.0 }),
+      L('ducol', 25, 0, { label: 'hull plating', height: 3.0 })],
+    [stowage('magazine', 2.6, -0.2, 1.6, 1.4)]),
+  'hood-belt': vehicle('Hood — main belt, 305 mm at 12°',
+    'A battlecruiser’s belt: thinner than a contemporary battleship’s, inclined to make up some of the difference.',
+    '38cm-psgr',
+    [L('kca', 305, 12, { label: 'belt (cemented)', height: 3.0 })],
+    [stowage('magazine', 2.6, -0.2, 1.6, 1.4)]),
+
+  // =================================================================
+  // NAVAL - CRUISERS AND DESTROYERS
+  // =================================================================
+  'baltimore-belt': vehicle('Baltimore class — belt, 152 mm Class A at 10°',
+    'A heavy cruiser’s belt against a heavy cruiser’s super-heavy shell.',
+    '8in-mk21',
+    [L('kca', 152, 10, { label: 'belt (Class A)', height: 2.4 })],
+    [machinery('machinery space', 2.0, -0.2, 1.6, 1.4)]),
+  'cleveland-belt': vehicle('Cleveland class — belt, 127 mm Class A',
+    'A light cruiser’s belt: proof against destroyer guns, not against cruiser AP at short range.',
+    '6in-mk35',
+    [L('kca', 127, 0, { label: 'belt (Class A)', height: 2.2 })],
+    [machinery('machinery space', 1.8, -0.2, 1.6, 1.4)]),
+  'takao-belt': vehicle('Takao class — belt, 102 mm NVNC at 12°',
+    'A Japanese heavy cruiser’s belt against an American 8-inch shell.',
+    '8in-mk21',
+    [L('nvnc', 102, 12, { label: 'belt (NVNC)', height: 2.2 })],
+    [machinery('machinery space', 1.8, -0.2, 1.6, 1.4)]),
+  'hipper-belt': vehicle('Admiral Hipper — belt, 80 mm Wh at 12.5°',
+    'A thin cruiser belt against light-cruiser AP.',
+    '6in-mk35',
+    [L('wotan', 80, 12.5, { label: 'belt (Wh)', height: 2.2 })],
+    [machinery('machinery space', 1.8, -0.2, 1.6, 1.4)]),
+  'fletcher-side': vehicle('Fletcher class destroyer — side over the machinery, 19 mm STS',
+    'Splinter protection, not armour. A semi-armour-piercing shell gets through and bursts inside.',
+    '6in-mk27-sap',
+    [L('sts', 19, 0, { label: 'side plating (STS)', height: 2.0 })],
+    [machinery('engine room', 1.6, -0.2, 1.6, 1.2)]),
+  'frigate-hull': vehicle('Modern frigate — 10 mm hull plating',
+    'Modern warships carry almost no armour. A 5-inch shell meets structural steel only.',
+    '5in-aac',
+    [L('ducol', 10, 0, { label: 'hull plating', height: 2.0 })],
+    [machinery('machinery space', 1.6, -0.2, 1.6, 1.2)]),
 };
 
 /**
@@ -475,15 +834,38 @@ export const PRESET_GROUPS = [
   ['Basics', ['single-plate', 'sloped-glacis', 'spaced-array', 'shatter-gap']],
   ['Mechanisms', ['ceramic-composite', 'mbt-frontal', 'nera-sandwich', 'hesh-scab', 'aphe-interior', 'dense-metals']],
   ['Reactive armour', ['era-light-heat', 'era-heavy-ke', 'era-insensitive']],
-  ['Second World War', [
-    'panzer4-front', 'sherman-glacis', 'tiger1-ufp', 'tiger1-nose', 'tiger1-side-skirt',
-    'panther-glacis', 't34-glacis', 'is2-ufp', 'is2-vs-128', 'tiger2-ufp',
-    'pershing-glacis', 'jagdtiger-casemate', 'maus-ufp',
+  ['WW2 — Germany', [
+    'pz38t-front', 'panzer3-l-front', 'panzer4-front', 'pz4h-side-skirt', 'stug3g-front', 'hetzer-glacis',
+    'tiger1-ufp', 'tiger1-nose', 'tiger1-side-skirt', 'panther-glacis', 'panther-late-glacis',
+    'panther-turret-front', 'panther-side', 'jagdpanther-glacis', 'elefant-front',
+    'tiger2-ufp', 'tiger2-turret', 'tiger2-side', 'jagdtiger-casemate', 'maus-ufp', 'maus-turret',
   ]],
-  ['Cold War', ['centurion-glacis', 'm48-glacis', 't55-ufp', 'leopard1-glacis', 't72-ural-ufp']],
-  ['Modern', ['t72b-ufp', 't90a-ufp']],
+  ['WW2 — Soviet Union', [
+    'kv1-front', 't34-glacis', 't34-turret-1942', 't3485-turret', 'su100-front',
+    'is2-ufp', 'is2-turret', 'is2-vs-128', 'isu152-front',
+  ]],
+  ['WW2 — Britain, United States, Japan', [
+    'chiha-front', 'matilda2-front', 'valentine-front', 'cromwell-front', 'churchill7-front',
+    'm5-stuart-glacis', 'sherman-glacis', 'sherman-side', 'jumbo-glacis', 'pershing-glacis',
+  ]],
+  ['Cold War', ['centurion-glacis', 'centurion-turret', 'm48-glacis', 't55-ufp', 't55-turret', 't62-ufp',
+    'm60a1-glacis', 'amx30-glacis', 'leopard1-glacis', 'chieftain-glacis', 't72-ural-ufp']],
+  ['Modern', ['t72b-ufp', 't90a-ufp', 'notional-ceramic-turret', 'notional-du-insert', 'notional-heavy-era-glacis']],
+  ['Light armour (IFV, APC)', ['m113-side', 'btr80-side', 'bmp1-lower-front', 'bmp2-side', 'bradley-side', 'engine-deck-dive']],
+  ['Naval — battleships', ['qe-belt', 'hood-belt', 'kgv-belt', 'bismarck-belt', 'scharnhorst-belt',
+    'iowa-belt', 'iowa-turret-face', 'iowa-deck', 'yamato-belt', 'yamato-turret-face', 'yamato-deck']],
+  ['Naval — cruisers and destroyers', ['hipper-belt', 'takao-belt', 'cleveland-belt', 'baltimore-belt', 'fletcher-side', 'frigate-hull']],
   ['Curved armour', ['cast-turret-front', 'panther-mantlet', 'curved-spaced']],
 ];
+
+// Resolve the compact form: a preset that names a catalogue round gets that
+// round's configuration (plus its own overrides) as its projectile.
+for (const p of Object.values(PRESETS)) {
+  if (!p.ammo) continue;
+  const a = AMMO[p.ammo];
+  if (!a) throw new Error(`preset ${p.name}: unknown round ${p.ammo}`);
+  p.projectile = { type: a.type, ...structuredClone(a.cfg), ...(p.shot || {}) };
+}
 
 export const PRESET_ORDER = PRESET_GROUPS.flatMap(([, keys]) => keys);
 
