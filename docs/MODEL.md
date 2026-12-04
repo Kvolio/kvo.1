@@ -1216,9 +1216,11 @@ Bisected ballistic limits at normal incidence, quality Low (`node tools/validate
 | 12.8 cm PzGr. 43 | APCBC | 920 | 229 | 220 | 1.04 | de Marre |
 | 76 mm M93 HVAP | APCR | 1036 | 165 | 176 | 0.93 | de Marre on the core |
 | 125 mm 3BM15 | APFSDS | 1780 | 378 | 426 | 0.89 | Lanz–Odermatt |
-ROD_ROWS
+| 120 mm M829A1 | APFSDS (DU) | 1575 | 591 | 551 | 1.07 | Lanz–Odermatt |
+| 120 mm DM53 | APFSDS (WHA) | 1750 | 501 | 591 | 0.85 | Lanz–Odermatt |
+| 76 mm BR-350B | APBC-HE | 662 | 92 | 84 | 1.10 | de Marre |
 Full-calibre shot lands at 0.93–1.16 of de Marre from 50 to 128 mm, against
-0.82–0.86 on the slice; long rods at about 0.9 of Lanz–Odermatt, against
+0.82–0.86 on the slice; long rods at 0.85–1.07 of Lanz–Odermatt, against
 1.24–1.47 on the slice. The 2-pdr is the outlier at 1.34; de Marre is known to
 under-rate small-calibre shot (British figures for this round at the muzzle
 are about 70–75 mm, which would put the simulation at ~1.1). No constant was

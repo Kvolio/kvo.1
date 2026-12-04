@@ -303,7 +303,7 @@ a{color:var(--accent)}
       <div id="viewmode">
         <button id="btnView2d" title="Section through the shot (2D view)">2D</button>
         <button id="btnView3d" title="Perspective view (3D)">3D</button>
-        <button id="btnCut" title="Cutaway / whole object">◐</button>
+        <button id="btnCut" title="Cutaway / whole object">Cut</button>
       </div>
       <div id="viewhint"></div>
       <div id="hud"></div>
@@ -3483,6 +3483,7 @@ class PDSolver {
     this.brokenThisStep = 0;
     this.totalBroken = 0;
     this.maxContactForce = 0;
+    this.maxProjContact = 0;
     this.computeForces();
     this.E0 = this.kinetic() + this.strainEnergy();
   }
@@ -3851,6 +3852,8 @@ class PDSolver {
       const near = this.near;
       const deltaCut = d.delta + d.dx * 0.5;
       let maxF = 0;
+      let maxP = 0;
+      const role = d.role;
       for (let q = 0; q < cn; q++) {
         const i = cs[q];
         const cnt = this.grid.query(px[i], py[i], dC, near);
@@ -3876,6 +3879,9 @@ class PDSolver {
           let Fn = kC * pen;
           if (vn < 0) Fn += RAMP(pen, dC) * 2 * zetaC * Math.sqrt(kC * meff) * -vn;
           if (Fn > maxF) maxF = Fn;
+          // contact that involves the projectile (or its debris), as opposed to two
+          // armour layers resting against each other
+          if (Fn > maxP && (role[i] !== ROLE.ARMOUR || role[j] !== ROLE.ARMOUR)) maxP = Fn;
           fx[i] -= Fn * ex; fy[i] -= Fn * ey;
           fx[j] += Fn * ex; fy[j] += Fn * ey;
           const vtx = dvx - vn * ex, vty = dvy - vn * ey;
@@ -3890,7 +3896,8 @@ class PDSolver {
         }
       }
       this.maxContactForce = maxF;
-    } else this.maxContactForce = 0;
+      this.maxProjContact = maxP;
+    } else { this.maxContactForce = 0; this.maxProjContact = 0; }
 
     // --------------------------------------------------------- body forces
     const g = this.gravity;
@@ -4737,6 +4744,7 @@ class PDSolver3 {
     this.brokenThisStep = 0;
     this.totalBroken = 0;
     this.maxContactForce = 0;
+    this.maxProjContact = 0;
     this.computeForces();
     this.E0 = this.kinetic() + this.strainEnergy();
   }
@@ -5028,7 +5036,8 @@ class PDSolver3 {
       const rx = d.rx, ry = d.ry, rz = d.rz, group = d.group, mask = this.contactMask;
       const deltaCut = d.delta + d.dx * 0.5, dc2 = deltaCut * deltaCut;
       const dC2 = dC * dC;
-      let maxF = 0, eCont = 0;
+      let maxF = 0, eCont = 0, maxP = 0;
+      const role = d.role;
       for (let q = 0; q < cn; q++) {
         const i = cs[q];
         const xi = px[i], yi = py[i], zi = pz[i];
@@ -5062,6 +5071,9 @@ class PDSolver3 {
             let Fn = kC * pen;
             if (vn < 0) Fn += RAMP(pen, dC) * 2 * zetaC * Math.sqrt(kC * meff) * -vn;
             if (Fn > maxF) maxF = Fn;
+            // contact that involves the projectile (or its debris), as opposed to two
+            // armour layers resting against each other
+            if (Fn > maxP && (role[i] !== ROLE.ARMOUR || role[j] !== ROLE.ARMOUR)) maxP = Fn;
             let gx = -Fn * ex, gy = -Fn * ey, gz = -Fn * ez;      // force on i
             const tx = dvx - vn * ex, ty = dvy - vn * ey, tz = dvz - vn * ez;
             const vt = Math.sqrt(tx * tx + ty * ty + tz * tz);
@@ -5078,7 +5090,8 @@ class PDSolver3 {
       }
       this.energy.contact += eCont;
       this.maxContactForce = maxF;
-    } else this.maxContactForce = 0;
+      this.maxProjContact = maxP;
+    } else { this.maxContactForce = 0; this.maxProjContact = 0; }
 
     const g = this.gravity, invVol = 1 / d.vol;
     for (let i = 0; i < n; i++) {
@@ -6070,6 +6083,9 @@ const { TUNE3 } = __req("src/materials/tuning.js");
  * `rod`      target nodes across a long rod or sub-calibre core (snapped to a
  *            spacing at which the lattice represents a disc well)
  */
+/** 3-D resolution a device tier starts at: one step coarser than its 2-D one. */
+const TIER_QUALITY3 = { high: 'normal', balanced: 'low', fallback: 'low' };
+
 const QUALITY3 = {
   low: { budget: 12000, across: 7, rod: 3.91, stencil: 'm2', label: 'Low — fastest' },
   normal: { budget: 24000, across: 9, rod: 3.91, stencil: 'm2', label: 'Normal' },
@@ -6120,7 +6136,10 @@ function heatSlug(p) {
 
 function meshPlan3(w) {
   const p = w.projectile;
-  const q = QUALITY3[w.settings.quality] || QUALITY3.normal;
+  // the 3-D engine has its own resolution setting (a 3-D lattice costs dx^-4,
+  // so a phone runs it a step coarser than the slice); tools that set only
+  // `quality` get that
+  const q = QUALITY3[w.settings.quality3 || w.settings.quality] || QUALITY3.normal;
   const type = p.cfg.type;
   const cal = p.cfg.caliber ?? p.geom.refDiameter;
   const pen = p.geom.penDiameter;
@@ -6285,7 +6304,7 @@ function buildDomain3(w, hits) {
   return { dom, solver, plan, dx, length };
 }
 
-__exports.__all = {QUALITY3, heatSlug, meshPlan3, assembleDomain3, buildDomain3};
+__exports.__all = {TIER_QUALITY3, QUALITY3, heatSlug, meshPlan3, assembleDomain3, buildDomain3};
 Object.assign(__exports, __exports.__all);
 delete __exports.__all;
 
@@ -6607,11 +6626,12 @@ function makeLayer(o = {}) {
     label: '',
     material: 'rha',
     thickness: 0.100,     // m (plate normal thickness)
-    // deg from vertical. +ve turns the face DOWN: the top leans toward the
-    // shooter (the plate normal into the armour points up and away). That is
-    // how an outward-inclined battleship belt sits; a tank glacis, whose top
-    // leans away, is its mirror image about the shot line. For a level shot
-    // the two are the same problem; only a falling shot tells them apart.
+    // deg from vertical. +ve leans the top AWAY from the shooter, as a tank
+    // glacis does (the plate normal into the armour points away and down);
+    // -ve leans it toward the shooter, as an outward-inclined battleship belt
+    // does. For a level shot the two are mirror images and give the same
+    // result; a falling shot meets the first more squarely and the second
+    // more obliquely.
     slope: 0,
     gap: 0,               // m of air in front of this layer
     height: 1.4,          // m of plate modelled in the cross-section
@@ -6731,7 +6751,8 @@ class Scene {
     for (const L of this.layers) {
       if (!L.enabled) { L.poly = null; continue; }
       x += L.gap;
-      const th = L.slope * DEG;
+      // +slope leans the top away from the shooter (see makeLayer)
+      const th = -L.slope * DEG;
       const nx = Math.cos(th), ny = Math.sin(th);
       const tx = -Math.sin(th), ty = Math.cos(th);
       let los = L.thickness / Math.max(0.15, Math.cos(th));
@@ -6837,7 +6858,8 @@ class Scene {
       const nx = (-sgn * best.px) / len, ny = (-sgn * best.py) / len;
       L.normal = [nx, ny];
       L.tangent = [-ny, nx];
-      L.shotSlope = Math.atan2(ny, nx) / DEG;
+      // in the same sense as `slope`: positive when the local face leans back
+      L.shotSlope = -Math.atan2(ny, nx) / DEG;
       L.shotPoint = [cx + best.px, cy + best.py];
     }
   }
@@ -9232,7 +9254,7 @@ class World {
   /** Bytes of frame buffer per recorded frame at the current discretisation. */
   bytesPerFrame() {
     // 3-D frames carry a third coordinate, and their node count is the 3-D budget
-    if (this.is3D) return (QUALITY3[this.settings.quality] || QUALITY3.normal).budget * 18;
+    if (this.is3D) return (QUALITY3[this.settings.quality3 || this.settings.quality] || QUALITY3.normal).budget * 18;
     return QUALITY[this.settings.quality].budget * 14;
   }
 
@@ -9807,7 +9829,9 @@ class World {
     // to last for the round to cross a few lattice spacings at its own speed.
     const vApproach = Math.max(this.projectile.speed || 0, 50);
     const quietGap = Math.max(4e-6, 3 * d.dx / vApproach);
-    const quiet = this.contactSeen && s.maxContactForce === 0 && s.brokenThisStep === 0
+    // armour layers resting against each other are in contact for ever and
+    // say nothing about the impact; only contact involving the projectile counts
+    const quiet = this.contactSeen && !(s.maxProjContact > 0) && s.brokenThisStep === 0
       && (this.simTime - (this.lastActivity ?? 0)) > quietGap;
     // WHEN THE RESOLVED WINDOW CLOSES
     //
@@ -9900,7 +9924,7 @@ class World {
   maybeCoast() {
     const s = this.solver, d = this.domain;
     if (this.state === 'settle' || this.contactSeen) return 0;
-    if (s.maxContactForce > 0 || s.brokenThisStep > 0) return 0;
+    if (s.maxProjContact > 0 || s.brokenThisStep > 0) return 0;
 
     let vmax = 0, armKE = 0;
     for (let i = 0; i < d.n; i++) {
@@ -9949,7 +9973,12 @@ class World {
 
   observeContact() {
     const s = this.solver, d = this.domain;
-    if (!s || !d || !(s.maxContactForce > 0 || s.brokenThisStep > 0)) return;
+    // FIRST CONTACT IS THE PROJECTILE'S. Two armour layers that touch without
+    // being bonded press on each other from the first step; counting that as
+    // contact started the stall clock while a 38 cm shell was still half a
+    // metre short of a belt with a teak backing, and the run ended before it
+    // arrived ("no penetration").
+    if (!s || !d || !(s.maxProjContact > 0 || s.brokenThisStep > 0)) return;
     this.lastActivity = this.simTime;
     if (this.contactSeen) return;
     this.contactSeen = true;
@@ -10858,7 +10887,10 @@ class World {
     const p = this.projectile;
     if (!p || p.detonated || p.fuzeState !== 'armed') return;
     const delay = p.cfg.fuzeDelay ?? p.type.fuze?.delay ?? 0;
-    const left = delay - (this.simTime - (p.fuzeTimer ?? this.simTime));
+    // The fuze is only run while the continuum is resolved, so measure from
+    // the end of that window: that is where the burst left the simulation.
+    const tEnd = this.debrisStart > 0 ? Math.min(this.simTime, this.debrisStart) : this.simTime;
+    const left = delay - (tEnd - (p.fuzeTimer ?? tEnd));
     if (!(left > 0)) return;
     const st = this.stats;
     const v = st.atPerforation ? st.atPerforation.velocity : st.residualVelocity;
@@ -15027,30 +15059,30 @@ const PRESETS = {
   // NAVAL - BATTLESHIPS
   // Belts are 3-4 m tall; only the region round the hit is simulated. The
   // magazines and machinery behind them are drawn a few metres in, where
-  // they were. Angles are from the vertical, as everywhere here; a deck hit
-  // by a shell falling at 25 degrees is at 65 degrees.
+  // they were. Angles are from the vertical, as everywhere here; an inclined
+  // belt leans its top OUT, toward the shooter, so its slope is negative (a
+  // falling shell meets it more obliquely, which is what the inclination was
+  // for). A deck hit by a shell falling at 25 degrees is at 65 degrees.
   // =================================================================
   'iowa-belt': vehicle('Iowa — inclined internal belt, 307 mm Class A at 19°',
-    'The outer hull is 38 mm of STS; behind it the 307 mm Class A belt leans out at 19° on a 22 mm backing. Fired on by the Yamato’s 46 cm shell at point blank.',
+    'The 307 mm Class A belt leans out at 19°. Fired on by the Yamato’s 46 cm shell at point blank. The ship’s 38 mm outer hull and the belt’s 22 mm backing are left out: a 46 cm shell needs a lattice several centimetres coarse, at which plates that thin would be a single row of nodes.',
     '46cm-type91',
-    [L('sts', 38, 0, { label: 'outer hull (STS)', height: 3.0 }), L('kca', 307, 19, { gap: 0.6, label: 'belt (Class A)', height: 3.0 }),
-      L('sts', 22, 19, { label: 'belt backing (STS)', height: 3.0 })],
-    [stowage('powder magazine', 3.4, -0.2, 1.6, 1.4)]),
+    [L('kca', 307, -19, { label: 'belt (Class A)', height: 3.0 })],
+    [stowage('powder magazine', 2.6, -0.2, 1.6, 1.4)]),
   'iowa-turret-face': vehicle('Iowa — turret face, 432 mm Class B on 64 mm STS at 36°',
     'The thickest armour on the ship is homogeneous, not face-hardened: at this thickness a hard face cracked through rather than helping.',
     '46cm-type91',
-    [L('sts', 432, 36, { label: 'face plate (Class B)', height: 2.6 }), L('sts', 64, 36, { label: 'backing (STS)', height: 2.6 })],
+    [L('sts', 496, 36, { label: 'face plate: 432 mm Class B + 64 mm STS backing', height: 2.6 })],
     [crew('gun crew', 2.0)]),
-  'iowa-deck': vehicle('Iowa — decks under a plunging 16-inch shell',
-    'A bomb deck, 2.4 m of air, then the main armour deck: 121 mm Class B on 32 mm STS. The shell falls at 25° (65° from the deck normal) at the reduced speed of a long-range hit.',
+  'iowa-deck': vehicle('Iowa — main armour deck under a plunging 16-inch shell',
+    'The main armour deck, 121 mm Class B on 32 mm STS (modelled as one 153 mm plate), struck by a shell falling at 25° (65° from the deck normal) at the reduced speed of a long-range hit. The 38 mm bomb deck above it is left out: at the lattice spacing a 16-inch shell needs it would be a single row of nodes.',
     '16in-mk8',
-    [L('sts', 38, 65, { label: 'bomb deck (STS)', height: 2.6 }), L('sts', 121, 65, { gap: 2.4, label: 'armour deck (Class B)', height: 2.6 }),
-      L('sts', 32, 65, { label: 'deck backing (STS)', height: 2.6 })],
-    [machinery('machinery space', 6.4, -0.2, 2.0, 1.6)], { velocity: 500 }),
+    [L('sts', 153, 65, { label: 'armour deck (Class B on STS)', height: 2.6 })],
+    [machinery('machinery space', 2.4, -0.2, 2.0, 1.6)], { velocity: 500 }),
   'yamato-belt': vehicle('Yamato — main belt, 410 mm VH at 20°',
     'The belt of the largest battleship built. Fired on by the Iowa’s super-heavy shell at point blank; try it at a reduced striking velocity too.',
     '16in-mk8',
-    [L('vh', 410, 20, { label: 'belt (VH)', height: 3.4 })],
+    [L('vh', 410, -20, { label: 'belt (VH)', height: 3.4 })],
     [stowage('magazine', 2.8, -0.2, 1.6, 1.4)]),
   'yamato-turret-face': vehicle('Yamato — turret face, 650 mm VH at 45°',
     'The thickest armour plate ever fitted to a ship: more than 900 mm along the line of sight.',
@@ -15078,15 +15110,14 @@ const PRESETS = {
     [L('kca', 350, 0, { label: 'main belt (KC n/A)', height: 3.0 }), L('wotan', 105, 68, { gap: 1.4, label: 'slope (Wh)', height: 2.4 })],
     [machinery('boiler room', 4.0, -0.3, 2.0, 1.6)]),
   'qe-belt': vehicle('Queen Elizabeth class — 330 mm KC belt on teak (approximate)',
-    'A First World War belt: cemented plate bolted over a timber backing and the hull plating. The teak thickness is approximate.',
+    'A First World War belt: cemented plate bolted over a timber backing. The teak thickness is approximate, and the ~25 mm hull plating behind it is left out (thinner than the lattice a 38 cm shell needs).',
     '38cm-psgr',
-    [L('kca', 330, 0, { label: 'belt (KC)', height: 3.0 }), L('teak', 150, 0, { label: 'teak backing', height: 3.0 }),
-      L('ducol', 25, 0, { label: 'hull plating', height: 3.0 })],
+    [L('kca', 330, 0, { label: 'belt (KC)', height: 3.0 }), L('teak', 150, 0, { label: 'teak backing', height: 3.0 })],
     [stowage('magazine', 2.6, -0.2, 1.6, 1.4)]),
   'hood-belt': vehicle('Hood — main belt, 305 mm at 12°',
     'A battlecruiser’s belt: thinner than a contemporary battleship’s, inclined to make up some of the difference.',
     '38cm-psgr',
-    [L('kca', 305, 12, { label: 'belt (cemented)', height: 3.0 })],
+    [L('kca', 305, -12, { label: 'belt (cemented)', height: 3.0 })],
     [stowage('magazine', 2.6, -0.2, 1.6, 1.4)]),
 
   // =================================================================
@@ -15095,7 +15126,7 @@ const PRESETS = {
   'baltimore-belt': vehicle('Baltimore class — belt, 152 mm Class A at 10°',
     'A heavy cruiser’s belt against a heavy cruiser’s super-heavy shell.',
     '8in-mk21',
-    [L('kca', 152, 10, { label: 'belt (Class A)', height: 2.4 })],
+    [L('kca', 152, -10, { label: 'belt (Class A)', height: 2.4 })],
     [machinery('machinery space', 2.0, -0.2, 1.6, 1.4)]),
   'cleveland-belt': vehicle('Cleveland class — belt, 127 mm Class A',
     'A light cruiser’s belt: proof against destroyer guns, not against cruiser AP at short range.',
@@ -15105,12 +15136,12 @@ const PRESETS = {
   'takao-belt': vehicle('Takao class — belt, 102 mm NVNC at 12°',
     'A Japanese heavy cruiser’s belt against an American 8-inch shell.',
     '8in-mk21',
-    [L('nvnc', 102, 12, { label: 'belt (NVNC)', height: 2.2 })],
+    [L('nvnc', 102, -12, { label: 'belt (NVNC)', height: 2.2 })],
     [machinery('machinery space', 1.8, -0.2, 1.6, 1.4)]),
   'hipper-belt': vehicle('Admiral Hipper — belt, 80 mm Wh at 12.5°',
     'A thin cruiser belt against light-cruiser AP.',
     '6in-mk35',
-    [L('wotan', 80, 12.5, { label: 'belt (Wh)', height: 2.2 })],
+    [L('wotan', 80, -12.5, { label: 'belt (Wh)', height: 2.2 })],
     [machinery('machinery space', 1.8, -0.2, 1.6, 1.4)]),
   'fletcher-side': vehicle('Fletcher class destroyer — side over the machinery, 19 mm STS',
     'Splinter protection, not armour. A semi-armour-piercing shell gets through and bursts inside.',
@@ -15662,7 +15693,7 @@ const { PROJECTILE_TYPES, TYPE_ORDER, makeProjectileConfig } = __req("src/sim/pr
 const { Scene, makeLayer, makeModule, expandEra, MODULE_TYPES } = __req("src/sim/scene.js");
 const { CONSEQUENCE } = __req("src/sim/internals.js");
 const { QUALITY } = __req("src/sim/world.js");
-const { QUALITY3 } = __req("src/sim/world3.js");
+const { QUALITY3, TIER_QUALITY3 } = __req("src/sim/world3.js");
 const { FIELD_MODES, RAMP_DAMAGE, RAMP_PLASTIC, RAMP_TEMP, RAMP_VELOCITY, RAMP_STRESS, rgb } = __req("src/render/palette.js");
 const U = __req("src/core/units.js");
 const { ROLE } = __req("src/sim/pd/domain.js");
@@ -15956,13 +15987,9 @@ class App {
       const fixedShot = !!(q.target && PRESETS[q.target]?.shot && Object.keys(PRESETS[q.target].shot).length);
       if (q.range > 0 && sc.reachable && !fixedShot) {
         cfg.velocity = Math.round(sc.velocity);
-        // FALLING SHOT. The naval belts are drawn the way they stand (top
-        // outboard, toward the shooter), so the shell comes in falling. The
-        // vehicle plates are drawn as the mirror image of the real plate
-        // (see Scene: slope), so the shot is mirrored too: rising by the angle
-        // of fall meets them exactly as a falling shot meets the real one.
-        const naval = /^Naval/.test(PRESET_GROUP_OF[q.target] || '');
-        cfg.attack = (cfg.attack || 0) + (naval ? -sc.fall : sc.fall);
+        // a falling shot: it meets a glacis (top leaning away) more squarely
+        // and an outward-inclined belt more obliquely
+        cfg.attack = (cfg.attack || 0) - sc.fall;
       }
       w.setProjectile(cfg);
       this.quickSig = JSON.stringify(w.projectileCfg);
@@ -16127,6 +16154,7 @@ class App {
         (v) => {
           w.governor.setTier(v);
           w.settings.quality = TIERS[v].quality;
+          w.settings.quality3 = TIER_QUALITY3[v] || 'low';
           this.renderer.setPixelRatio(w.governor.pixelRatio());
           this.refreshLeft();
         },
@@ -16153,9 +16181,10 @@ class App {
         + 'calibrated factors rather than simulated. Either solver can be looked at in the 2D section or the 3D view.'));
 
     const QT = w.is3D ? QUALITY3 : QUALITY;
+    const qKey = w.is3D ? 'quality3' : 'quality';
     p.body.appendChild(row('Discretisation', select(
       Object.keys(QT).map((k) => ({ value: k, label: QT[k].label })),
-      w.settings.quality, (v) => { w.settings.quality = v; this.refreshRight(); },
+      w.settings[qKey] || w.settings.quality, (v) => { w.settings[qKey] = v; this.refreshRight(); },
     )));
 
     // PLAYBACK PRESETS. One tap sets how slowly the impact plays and how
@@ -17041,6 +17070,7 @@ class App {
     $('btnCut').style.display = v === '3d' ? '' : 'none';
     $('btnCut').classList.toggle('on', !!(this.r3 && this.r3.opts.whole));
     $('btnCut').title = this.r3 && this.r3.opts.whole ? 'Showing the whole object — tap for cutaway' : 'Cutaway — tap to show the whole object';
+    $('btnCut').textContent = this.r3 && this.r3.opts.whole ? 'Whole' : 'Cut';
     const hint = $('viewhint');
     if (v === '3d') {
       const eng = this.world.is3D ? '' : ' · 2D engine: one layer of nodes';
@@ -17366,6 +17396,7 @@ __def("src/main.js", function (__exports, __req) {
  */
 
 const { World, QUALITY } = __req("src/sim/world.js");
+const { TIER_QUALITY3 } = __req("src/sim/world3.js");
 const { Scene } = __req("src/sim/scene.js");
 const { Camera } = __req("src/render/camera.js");
 const { Renderer } = __req("src/render/renderer.js");
@@ -17398,6 +17429,7 @@ const renderer3 = new Renderer3(document.getElementById('viewport3d'),
 // Discretisation control does. Nothing about the physics differs between
 // tiers - a coarser lattice resolves less detail, it does not simulate less.
 world.settings.quality = device.tierSpec.quality;
+world.settings.quality3 = TIER_QUALITY3[device.tier] || 'low';
 world.settings.deviceTier = device.tier;
 world.recorder.setCapacity(device.tier === 'high' ? 480 : device.tier === 'balanced' ? 360 : 240);
 renderer.setPixelRatio(governor.pixelRatio());
@@ -17422,6 +17454,7 @@ world.setProjectile(makeProjectileConfig(p0.projectile.type, p0.projectile));
 
 // a tier change between shots also changes the recorder's memory footprint
 world.bus.on('tier-changed', ({ tier }) => {
+  world.settings.quality3 = TIER_QUALITY3[tier] || 'low';
   renderer.setPixelRatio(governor.pixelRatio());
   renderer3.setPixelRatio(governor.pixelRatio());
   world.recorder.setCapacity(tier === 'high' ? 480 : tier === 'balanced' ? 360 : 240);
