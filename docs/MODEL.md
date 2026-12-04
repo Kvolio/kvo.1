@@ -1546,7 +1546,16 @@ carries a plate-strength factor per class (`TUNE.classPlate`, assigned by
 | rods (and alloy-cored APDS) | 1.38 | 3BM15, 3BM42, 3BM9, M829A1, M829A3, DM53, L15 | 0.96–1.04 |
 
 Before, the same rounds read 0.69–0.77 (capped), 1.21 (HVAP), 1.32 (17-pdr
-APDS) and 1.32–1.39 (rods) against the same references. These are
+APDS) and 1.32–1.39 (rods) against the same references.
+
+**Rods on a slope.** The slice deepens a sloped plate's slab by
+sec(slope)^0.5 (`obliqueDepth`, §7b) to stand in for the resistance a 3-D
+plate offers a full-calibre shot turning in it. A long rod erodes along its
+path instead, and with that deepening the rods read 0.74 of Lanz–Odermatt at
+60° (3BM15, M829A1, DM53 alike) while reading 1.00–1.04 square-on. Rods now
+keep the slab at its normal depth (`rodObliqueDepth` = 0): 1.00 / 1.00 / 0.96
+at 60°. In 3-D, which has no such factor, the same rods read 0.93 (3BM15) and
+0.85 (M829A1) at 60°. These are
 calibration factors of a 2-D approximation, not material properties, and
 they are fitted at normal impact only.
 

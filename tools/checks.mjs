@@ -1164,6 +1164,14 @@ console.log('\n== the December 2026 recalibration ==');
   const n2 = run({ type: 'aphe', proj: { ...AMMO['15in-mk17b'].cfg }, engine: '2d', maxFrames: 3000,
     layers: [{ material: 'rha', thickness: 0.3, height: 3 }] });
   check(n2.w.log.has('engine-limit'), 'the slice warns that battleship shells need the 3-D engine');
+  // a long rod on a 60 deg slope in the slice: Lanz-Odermatt puts 3BM15's
+  // limit at 249 mm (normal thickness); the slab deepening for full-calibre
+  // shot used to hold it to 0.74 of that
+  const rod60 = (mm) => run({ type: 'apfsds', proj: { ...AMMO['3bm15'].cfg }, maxFrames: 20000,
+    layers: [{ material: 'rha', thickness: mm / 1000, slope: 60, height: 3 }] }).verdict;
+  const r225 = rod60(225), r280 = rod60(280);
+  check(r225.perforated && !r280.perforated,
+    `2-D: 3BM15 at 60 deg perforates 225 mm and not 280 (Lanz-Odermatt 249): ${r225.headline} / ${r280.headline}`);
   // uncapped shot keeps a hard nose on a tougher body
   const ap = getMaterial('apsteel');
   check(ap.gradient && sampleGradient(ap, 1).Y < 0.7 * ap.Y && sampleGradient(ap, 0).Y === ap.Y,

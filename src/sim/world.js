@@ -90,9 +90,9 @@ function slicePlateFactor(p) {
 }
 
 /** Out-of-plane participation of a layer sloped `slopeDeg`: see TUNE.obliqueDepth. */
-export function obliquityDepth(slopeDeg) {
+export function obliquityDepth(slopeDeg, exponent = TUNE.obliqueDepth) {
   const c = Math.max(0.25, Math.cos(Math.min(Math.abs(slopeDeg), 75) * Math.PI / 180));
-  return Math.pow(1 / c, TUNE.obliqueDepth);
+  return Math.pow(1 / c, exponent);
 }
 
 /** Strength multiplier for a layer sloped `slopeDeg` from the plate normal: see TUNE.obliquity. */
@@ -759,8 +759,10 @@ export class World {
 
     // --- armour layers ----------------------------------------------------
     let group = 1;
-    // the slice's plate strength for this class of round (TUNE.classPlate)
+    // the slice's plate strength for this class of round (TUNE.classPlate),
+    // and how much a sloped plate's slab deepens for it (TUNE.rodObliqueDepth)
     const classPlate = slicePlateFactor(p);
+    const sliceObliqueDepth = sliceClass(p) === 'rod' ? TUNE.rodObliqueDepth : TUNE.obliqueDepth;
     this.scene.activeLayers().forEach((L, idx) => {
       if (L.passed) return;      // perforated in flight; nothing left to mesh
       const prevBonded = L.bonded && idx > 0;
@@ -769,7 +771,7 @@ export class World {
         poly: L.poly, material: L.mat, bodyId: 100 + idx, bondGroup: g,
         role: ROLE.ARMOUR, layerIdx: idx, label: L.label || L.mat.name,
         strengthMul: obliquityStrength(L.shotSlope ?? L.slope ?? 0) * classPlate,
-        scale: obliquityDepth(L.shotSlope ?? L.slope ?? 0),
+        scale: obliquityDepth(L.shotSlope ?? L.slope ?? 0, sliceObliqueDepth),
         gradientAxis: (x, y) => L.depthAt(x, y) / L.thickness,
       });
     });

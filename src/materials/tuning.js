@@ -83,6 +83,16 @@ export const TUNE = {
    * as they were in service. Level plates are unaffected (sec 0 = 1).
    */
   obliqueDepth: 0.5,
+  /**
+   * obliqueDepth for a long rod (sliceClass 'rod'). The deeper slab stands in
+   * for the 3-D plate's resistance to a full-calibre shot TURNING in a sloped
+   * plate; a rod at 1.5-1.8 km/s erodes along its path instead, and Lanz-
+   * Odermatt's own obliquity term (the line-of-sight limit at 60 deg only
+   * 1.17x the normal one) is met with the slab left at its normal depth.
+   * Against Lanz-Odermatt at 60 deg, quality Low: 0.5 -> 3BM15 0.74, M829A1
+   * 0.74, DM53 0.74; 0.2 -> 0.82 / 0.85 / 0.93; 0 -> 1.00 / 1.00 / 0.96.
+   */
+  rodObliqueDepth: 0,
 
   /**
    * Half-width of the zone around the shot line in which armour may move, as a
