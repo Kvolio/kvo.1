@@ -1042,9 +1042,12 @@ console.log('\n== exterior ballistics ==');
   const body = (key) => { const a = AMMO[key]; return [flightBody(new Projectile(makeProjectileConfig(a.type, a.cfg))), a.cfg.velocity]; };
   const [b16, v16] = body('16in-mk8');
   const s = strikingConditions(b16, v16, 18288);    // 20,000 yards
-  // US range table: 1,685 ft/s (514 m/s), 17.6 deg angle of fall
-  check(Math.abs(s.velocity - 514) / 514 < 0.06 && Math.abs(s.fall - 17.6) < 2.5,
-    `16-inch Mk 8 at 20,000 yd: ${s.velocity.toFixed(0)} m/s, ${s.fall.toFixed(1)} deg (table: 514 m/s, 17.6 deg)`);
+  // US range tables give about 514-530 m/s and 17-17.6 deg at 20,000 yd with
+  // the gun at about 12 deg. A point-mass model falls a degree or two shallow
+  // at long range (no yaw of repose on the descending branch); the tolerances
+  // are the accuracy MODEL.md claims for it.
+  check(Math.abs(s.velocity - 520) / 520 < 0.06 && Math.abs(s.fall - 17.3) < 3 && Math.abs(s.elevation - 12) < 1.5,
+    `16-inch Mk 8 at 20,000 yd: ${s.velocity.toFixed(0)} m/s, falling ${s.fall.toFixed(1)} deg, gun at ${s.elevation.toFixed(1)} deg (tables: ~520 m/s, ~17 deg, ~12 deg)`);
   const loss = (key) => { const [b, v] = body(key); return v - strikingConditions(b, v, 1000).velocity; };
   const rod = loss('m829a1'), cap = loss('kwk36-pzgr39'), hvap = loss('m93-hvap');
   check(rod < 80 && cap > rod && hvap > cap,

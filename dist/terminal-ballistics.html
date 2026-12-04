@@ -15224,11 +15224,12 @@ __def("src/sim/exterior.js", function (__exports, __req) {
  * -----
  * A point mass under gravity and quadratic drag, F = 1/2 rho Cd A v^2, in an
  * exponential atmosphere rho = 1.225 exp(-h / 8500 m), fired at the lower of
- * the two elevations that reach the range on level ground. Cd is a constant
- * per round type, referred to the cross-section of whatever flies downrange:
- * the full calibre for a shell, the core or rod for a sabot round (the sabot
- * is shed at the muzzle). A constant Cd ignores its rise near Mach 1 and its
- * fall at high Mach, the shell's yaw, wind and the earth's rotation.
+ * the two elevations that reach the range on level ground. Cd is a value per
+ * round type at Mach 2, referred to the cross-section of whatever flies
+ * downrange (the full calibre for a shell, the core or rod for a sabot round:
+ * the sabot is shed at the muzzle), scaled with Mach number by the standard
+ * G7 drag shape. Yaw, wind, the fall of temperature with height and the
+ * earth's rotation are ignored.
  *
  * WHAT TO EXPECT OF IT
  * --------------------
@@ -15243,19 +15244,45 @@ __def("src/sim/exterior.js", function (__exports, __req) {
 const RHO0 = 1.225;     // kg/m^3 at sea level
 const H_ATM = 8500;     // m, density scale height
 const G = 9.81;
+const A0 = 340;         // m/s, speed of sound (held constant with height)
 
-/** Drag coefficient by type, on the flight body's own cross-section. */
+/**
+ * Shape of the drag curve with Mach number, normalised to 1 at Mach 2: the
+ * standard G7 (boat-tailed spitzer) reference table, which is the usual
+ * starting point for long, pointed projectiles. A shell slowing from Mach 2.2
+ * to Mach 1.5 over a long flight sees its drag coefficient rise by about a
+ * fifth; a constant coefficient flew battleship shells too far and too flat.
+ */
+const G7 = [[0, 0.1198], [0.7, 0.1197], [0.8, 0.1242], [0.9, 0.1464], [0.95, 0.1855], [1.0, 0.3803],
+  [1.05, 0.4043], [1.1, 0.4014], [1.2, 0.3955], [1.3, 0.3850], [1.4, 0.3733], [1.5, 0.3594],
+  [1.6, 0.3464], [1.8, 0.3218], [2.0, 0.2997], [2.2, 0.2808], [2.5, 0.2580], [3.0, 0.2297],
+  [3.5, 0.2105], [4.0, 0.1964], [5.0, 0.1772], [6.0, 0.1650]];
+function machShape(M) {
+  if (M <= G7[0][0]) return G7[0][1] / 0.2997;
+  for (let k = 1; k < G7.length; k++) {
+    if (M <= G7[k][0]) {
+      const [m0, c0] = G7[k - 1], [m1, c1] = G7[k];
+      return (c0 + ((M - m0) / (m1 - m0)) * (c1 - c0)) / 0.2997;
+    }
+  }
+  return G7[G7.length - 1][1] / 0.2997;
+}
+
+/**
+ * Drag coefficient by type at Mach 2, on the flight body's own cross-section;
+ * machShape() scales it with speed.
+ */
 const DRAG_CD = {
   ap: 0.34,       // pointed shot, no windscreen
   apc: 0.42,      // blunt cap, no windscreen
   apbc: 0.31,
   apcbc: 0.29,
-  aphe: 0.32,
+  aphe: 0.34,     // fitted to the 16-inch Mk 8 range table (velocity at 10-30 kyd)
   sapc: 0.29,
-  apcr: 0.36,     // the light body's poor shape
-  apds: 0.33,     // the core alone
-  apheds: 0.32,
-  apfsds: 0.6,    // on the rod's area: rod, fins and their wake
+  apcr: 0.43,     // the light body's poor shape
+  apds: 0.42,     // the core alone
+  apheds: 0.38,
+  apfsds: 0.9,    // on the rod's area: rod, fins and their wake
   he: 0.31,
   heat: 0.4,      // blunt ogive and fins or a draggy spin-stabilised body
   hesh: 0.36,     // round nose
@@ -15285,7 +15312,8 @@ function fly(body, v0, elev, range) {
   const acc = (yy, ux, uy) => {
     const rho = RHO0 * Math.exp(-Math.max(yy, 0) / H_ATM);
     const v = Math.hypot(ux, uy);
-    return [-k * rho * v * ux, -k * rho * v * uy - G];
+    const kk = k * rho * v * machShape(v / A0);
+    return [-kk * ux, -kk * uy - G];
   };
   for (let n = 0; n < 200000; n++) {
     // midpoint (RK2) step

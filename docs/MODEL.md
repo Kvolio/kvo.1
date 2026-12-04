@@ -1281,13 +1281,18 @@ they are resolution-limited:
 ### Range and striking conditions
 
 The quick setup turns a range into a striking velocity and an angle of fall
-(`sim/exterior.js`): a point mass under gravity and quadratic drag with a
-constant drag coefficient per type, in an exponential atmosphere, at the
-lower of the two elevations that reach the range. The 16-inch Mk 8 at 20,000
-yards comes out at about 525 m/s and 17° against the US range table's 514 m/s
-and 17.6°; over 1 km a long rod loses ~25–50 m/s, a capped shell ~70–80 and a
-light HVAP body ~150–220. A constant Cd ignores the rise near Mach 1, yaw,
-wind and the earth's rotation. A target turned sideways combines each plate's
+(`sim/exterior.js`): a point mass under gravity and quadratic drag in an
+exponential atmosphere, at the lower of the two elevations that reach the
+range. The drag coefficient is a value per type at Mach 2 scaled with Mach
+number by the standard G7 curve, so a shell slowing toward Mach 1.5 late in a
+long flight sees its drag rise as it should. Against the US range tables for
+the 16-inch Mk 8 the striking velocity is within ~2 % from 10,000 to 30,000
+yards and the gun elevation within half a degree (20,000 yd: 520 m/s, gun at
+11.9°, against roughly 514–530 m/s and 12°); the angle of fall comes out
+1–2° shallow (15.3° against about 17°), the known limit of a point-mass model
+with no yaw of repose. Over 1 km a long rod loses ~45–50 m/s, a capped shell
+~75, an APDS core ~80 and a light HVAP body ~210. Wind, the fall of
+temperature with height and the earth's rotation are ignored. A target turned sideways combines each plate's
 slope with the turn (cos θ = cos slope · cos turn) and lengthens air gaps by
 1/cos turn.
 
