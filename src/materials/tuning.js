@@ -171,16 +171,18 @@ export const TUNE3 = {
    */
   jetRadius: 1.0,
   /**
-   * Failure-stretch multiplier on metal armour struck by an HE or HESH round.
+   * Failure-stretch multiplier on metal armour struck by a HESH round.
    * failMetal was fitted on shot, where the lattice must break bonds to let
-   * the penetrator through. A contact blast loads a disc a calibre or two
-   * across, and the shear band round it is one spacing wide at the spacings a
-   * phone can run: with failMetal alone the 105 mm HESH tore the whole
-   * footprint out of 120 mm RHA at Low, Normal and High, and the shell's body
-   * alone, with the explosive impulse switched off, still holed it. 2.0 gives
-   * armour the slice's ductility (TUNE.failMetal 3.0) under a blast; the
-   * plate outcomes then match the slice's at 60, 120 and 200 mm. Fitted to
-   * the slice, not to firings.
+   * the penetrator through. A squash head lies on the plate and loads a disc
+   * a calibre or two across, and the shear band round it is one spacing wide
+   * at the spacings a phone can run: with failMetal alone the 105 mm HESH tore
+   * the whole footprint out of 120 mm RHA at Low, Normal and High, and the
+   * shell's body alone, with the explosive impulse switched off, still holed
+   * it. 2.0 gives the plate the slice's ductility (TUNE.failMetal 3.0); the
+   * outcomes then match the slice's at 60, 120 and 200 mm. Not applied to HE:
+   * a burst at stand-off loads a wider patch and tears thin plate as a
+   * membrane, and with this multiplier 3-D stopped breaching the 20-30 mm
+   * plates the slice breaches. Fitted to the slice, not to firings.
    */
   blastDuctility: 2.0,
   /** Share of the Y-to-UTS interval the plastic bond works at (as TUNE.hardening). */

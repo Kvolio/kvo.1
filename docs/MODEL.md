@@ -1237,17 +1237,18 @@ made three-dimensional. Neither engine is calibrated against firings for
 these rounds; what was fixed in December 2026 is that the two engines
 disagreed, for reasons that were faults of the 3-D lattice, not of the loads.
 
-- **HESH and HE.** The 3-D lattice tore the whole loaded footprint out of
-  plate the slice only dished: the 105 mm HESH holed 120 mm RHA at Low,
-  Normal and High. The load was not the cause. With the explosive impulse
-  switched off entirely, the shell's body alone still holed the plate, and
-  with the slice's metal ductility the same plate held. `TUNE3.failMetal`
-  (1.5) was fitted on shot, where the lattice has to break bonds to let a
-  penetrator through; a blast loads a disc a calibre or two across, and the
-  shear band round it is one lattice spacing wide (15 mm at Low), too brittle
-  at that failure stretch. Metal armour struck by an HE or HESH round now has
-  its failure stretch doubled (`TUNE3.blastDuctility` = 2, which is the
-  slice's 3.0). This constant is fitted to agree with the slice, not to firings:
+- **HESH.** The 3-D lattice tore the whole loaded footprint out of plate
+  the slice only dished: the 105 mm HESH holed 120 mm RHA at Low, Normal and
+  High. The load was not the cause. With the explosive impulse switched off
+  entirely, the shell's body alone still holed the plate, and with the
+  slice's metal ductility the same plate held. `TUNE3.failMetal` (1.5) was
+  fitted on shot, where the lattice has to break bonds to let a penetrator
+  through; a squash head lies on the plate and loads a disc a calibre or two
+  across, and the shear band round it is one lattice spacing wide (15 mm at
+  Low), too brittle at that failure stretch. Metal armour struck by a HESH
+  round now has its failure stretch doubled (`TUNE3.blastDuctility` = 2,
+  which is the slice's 3.0). This constant is fitted to agree with the
+  slice, not to firings:
 
   | 105 mm HESH vs RHA | slice (Normal) | 3-D before | 3-D now (Low / Normal / High) |
   |---|---|---|---|
@@ -1255,11 +1256,16 @@ disagreed, for reasons that were faults of the 3-D lattice, not of the loads.
   | 120 mm | dished 51 mm | 90–120 mm hole | dished 42 / 34 / 37 mm |
   | 200 mm | dished 22 mm | dished 10 mm | dished 12 mm (Low) |
 
-  HE against 15 mm is breached and against 50 mm dished in both engines; the
-  slice dishes a plate further than 3-D does (a strip bends more easily than a
-  disc). Neither engine throws much of a scab off thick plate: the stress
-  pulse is a few spacings long at these resolutions. Read blast results in
-  either engine as qualitative. Both engines also report an energy closure
+  Neither engine throws much of a scab off thick plate: the stress pulse is
+  a few spacings long at these resolutions.
+- **HE** keeps the shot-fitted ductility. A burst at stand-off loads a wider
+  patch and tears thin plate as a membrane; with the doubled failure stretch
+  the 3-D lattice stopped breaching 20 and 30 mm plates that the slice
+  breaches. Without it both engines breach 15–30 mm and dish 50 mm, but the
+  slice tears holes 200–270 mm across where 3-D opens 15–125 mm, and the
+  slice dishes 50 mm plate 89 mm where 3-D dishes it 17 mm (a strip bends
+  and tears more easily than a disc). Read blast results in either engine as
+  qualitative. Both engines also report an energy closure
   of −20 % to −40 % on blast runs; that is the share of the blast's energy
   that the books do not track (contact and boundary losses), and it is
   reported, not hidden.

@@ -195,8 +195,8 @@ export function assembleDomain3(w, { dx, plateHalf, length, originX, originY, di
   }
 
   let group = 1;
-  // metal armour under a blast round's load (see TUNE3.blastDuctility)
-  const blastMul = w.isBlast() ? (TUNE3.blastDuctility ?? 1) : 1;
+  // metal armour under a squash head's contact load (see TUNE3.blastDuctility)
+  const blastMul = p.cfg.type === 'hesh' ? (TUNE3.blastDuctility ?? 1) : 1;
   w.scene.activeLayers().forEach((L, idx) => {
     if (L.passed) return;        // perforated in flight (World.passThinPlate)
     const prevBonded = L.bonded && idx > 0;
