@@ -679,8 +679,15 @@ console.log('\n== the material library ==');
   }
 
   // Ordering the library has to reproduce, or the numbers mean nothing.
-  const exit = (k, t = 0.060) => run({ type: 'apcbc', proj: { velocity: 800, standoff: 0.6 },
-    layers: [{ material: k, thickness: t, height: 1.0 }], maxFrames: 14000 }).stats.residualVelocity;
+  // (the residual velocity at break-out, as the verdict reports it - the live
+  // remnant figure at the end of the run measures whatever is left in the
+  // window after the plug and debris have gone, and put RHA and mild steel
+  // level at 387 / 383 m/s where they break out at 443 / 528)
+  const exit = (k, t = 0.060) => {
+    const v = run({ type: 'apcbc', proj: { velocity: 800, standoff: 0.6 },
+      layers: [{ material: k, thickness: t, height: 1.0 }], maxFrames: 14000 }).verdict;
+    return v.perforated ? (v.residualVelocity || 0) : 0;
+  };
   const vUhh = exit('uhh600'), vRha = exit('rha'), vMild = exit('mild'), vWha = exit('wha');
   check(vUhh < vRha && vRha < vMild,
     `harder steel resists more at equal thickness: 600 BHN ${vUhh.toFixed(0)} < `
