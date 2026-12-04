@@ -1498,15 +1498,20 @@ Bisected ballistic limits, quality Low, normal impact (`node tools/validate.mjs
 | 76 mm BR-350B | APBC | 662 | 92 / 84 (1.10) | 102 | 97 | 1.05 |
 | 122 mm BR-471 | APHE, uncapped | 795 | 199 / 172 (1.16) | 229 | 199 | 1.15 |
 | 15-inch Mk XVIIB | naval APC | 732 | 401 / 574 (0.70) | 661 | 663 | 1.00 |
+| 16-inch Mk 8 | naval APC | 762 | — | 766 | 831 | 0.92 |
 | 76 mm M93 HVAP | APCR | 1036 | 165 / 176 (0.93) | 174 | 204 (core) | 0.86 |
 | 7.5 cm PzGr. 40 | APCR | 990 | 152 / 163 (0.93) | 169 | 188 (core) | 0.89 |
 | 17-pdr APDS | APDS | 1203 | 162 / 167 Tate | 187 | 252 (core) | 0.74 |
 | 125 mm 3BM15 | APFSDS | 1780 | 378 / 426 (0.89) | 409 | 426 | 0.96 |
 | 120 mm M829A1 | APFSDS | 1575 | 591 / 551 (1.07) | 591 | 551 | 1.07 |
+| 120 mm DM53 | APFSDS | 1750 | 501 / 591 (0.85) | 501 | 591 | 0.85 |
+| 125 mm 3BM42 | APFSDS | 1700 | 386 / 417 (0.92) | 386 | 417 | 0.92 |
+| 125 mm 3BM9 (steel) | APFSDS | 1800 | 277 / 325 (0.85) | 313 | 325 | 0.96 |
 
 "Before" is the engine as it was against the old reference; "×1.15" marks the
-uncapped-shot reference. The full-calibre rounds are inside 0.93–1.09 of the
-corrected reference from 618 to 1000 m/s and 40 to 381 mm. The uncapped
+uncapped-shot reference. The full-calibre rounds are inside 0.92–1.09 of the
+corrected reference from 618 to 1000 m/s and 40 to 406 mm; rods 0.85–1.07
+(the very long DM53 is the low one). The uncapped
 122 mm APHE reads high (Soviet tables put BR-471 lower still than de Marre),
 and the carbide-cored rounds read low (below).
 
