@@ -27,15 +27,21 @@ import { AMMO, AMMO_ORDER } from '../src/ui/ammo.js';
 import { deMarreThickness, tatePenetration, lanzOdermatt, lanzOdermattFamily } from '../src/sim/analytics.js';
 import { getMaterial } from '../src/materials/database.js';
 import { DEG } from '../src/core/math.js';
+import { TUNE, TUNE3 } from '../src/materials/tuning.js';
 
 const argv = process.argv.slice(2);
-const opt = { quality: 'low', obl: 0, tol: 0.25, json: false };
+const opt = { quality: 'low', obl: 0, tol: 0.25, json: false, engine: '2d', res: 0.06 };
 const keys = [];
 for (let i = 0; i < argv.length; i++) {
   if (argv[i] === '--quality') opt.quality = argv[++i];
   else if (argv[i] === '--obl') opt.obl = +argv[++i];
   else if (argv[i] === '--tol') opt.tol = +argv[++i];
   else if (argv[i] === '--json') opt.json = true;
+  else if (argv[i] === '--engine') opt.engine = argv[++i];
+  else if (argv[i] === '--res') opt.res = +argv[++i];
+  // calibration experiments: override 3-D (or 2-D) tuning constants for this run
+  else if (argv[i] === '--tune3') Object.assign(TUNE3, JSON.parse(argv[++i]));
+  else if (argv[i] === '--tune') Object.assign(TUNE, JSON.parse(argv[++i]));
   else keys.push(argv[i]);
 }
 const todo = keys.length ? keys : AMMO_ORDER;
@@ -46,8 +52,9 @@ function shoot(a, thickness) {
   w.settings.deterministic = true;
   w.settings.quality = opt.quality;
   w.settings.recordFrames = false;
+  w.setEngine(opt.engine);
   const sc = new Scene();
-  sc.setLayers([makeLayer({ material: 'rha', thickness, slope: opt.obl })]);
+  sc.setLayers([makeLayer({ material: 'rha', thickness, slope: opt.obl, ...(opt.engine === '3d' ? { height: 3 } : {}) })]);
   w.setScene(sc);
   w.setProjectile(makeProjectileConfig(a.type, a.cfg));
   w.fire();
@@ -63,6 +70,7 @@ function reference(a) {
   const obl = opt.obl * DEG;
   const cfg = makeProjectileConfig(a.type, a.cfg);
   const probe = new World();
+  probe.setEngine(opt.engine);
   probe.setScene((() => { const s = new Scene(); s.setLayers([makeLayer({ material: 'rha', thickness: 0.1 })]); return s; })());
   probe.setProjectile(cfg);
   const d = probe.projectile.describe();
@@ -109,7 +117,7 @@ function ballisticLimit(a, guess) {
   let runs = 1;
   while (shoot(a, hi).perforated && hi < 2.0) { lo = hi; hi *= 1.6; runs++; }
   runs++;
-  while ((hi - lo) / hi > 0.06 && runs < 14) {
+  while ((hi - lo) / hi > opt.res && runs < 14) {
     const mid = 0.5 * (lo + hi);
     if (shoot(a, mid).perforated) lo = mid; else hi = mid;
     runs++;
@@ -118,7 +126,7 @@ function ballisticLimit(a, guess) {
 }
 
 const rows = [];
-console.log(`ballistic-limit validation vs RHA at ${opt.obl} deg, quality=${opt.quality}, tolerance +/-${(opt.tol * 100).toFixed(0)} %\n`);
+console.log(`ballistic-limit validation vs RHA at ${opt.obl} deg, engine=${opt.engine}, quality=${opt.quality}, tolerance +/-${(opt.tol * 100).toFixed(0)} %\n`);
 console.log('round'.padEnd(16), 'type'.padEnd(7), 'v m/s'.padStart(6), 'sim BL mm'.padStart(10), 'ref mm'.padStart(8), 'sim/ref'.padStart(8), '  reference model');
 for (const key of todo) {
   const a = AMMO[key];

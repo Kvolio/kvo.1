@@ -59,7 +59,8 @@
  */
 
 import { clamp } from '../core/math.js';
-import { modulePoly, MODULE_TYPES } from './scene.js';
+import { modulePoly, moduleHalfDepth, MODULE_TYPES } from './scene.js';
+import { pathHit } from './modules.js';
 import { getMaterial } from '../materials/database.js';
 
 const RHO_AIR = 1.225;
@@ -137,7 +138,7 @@ export class FragmentSystem {
 
   add(f) {
     const frag = Object.assign({
-      id: this.nextId++, x: 0, y: 0, vx: 0, vy: 0, mass: 1e-4,
+      id: this.nextId++, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, mass: 1e-4,
       size: 0.002, kind: 'spall', matKey: 'rha', bornAt: 0,
       alive: true, trail: [], motionDistance: 0, stopped: false, source: 'armour',
     }, f);
@@ -148,7 +149,7 @@ export class FragmentSystem {
       frag.rho = rho;
       frag.dia = Math.cbrt((6 * frag.mass) / (Math.PI * rho));
     }
-    frag.ke0 = 0.5 * frag.mass * (frag.vx * frag.vx + frag.vy * frag.vy);
+    frag.ke0 = 0.5 * frag.mass * (frag.vx * frag.vx + frag.vy * frag.vy + frag.vz * frag.vz);
     // Only crossings whose entry impact was resolved belong here. Stable IDs
     // keep this state valid through recorder structuredClone / restore.
     frag.inside = new Map();
@@ -180,7 +181,7 @@ export class FragmentSystem {
    */
   consequential(f) {
     if (!f.alive || f.stopped || f.departed) return false;
-    return 0.5 * f.mass * (f.vx * f.vx + f.vy * f.vy) >= MIN_CONSEQUENTIAL_KE;
+    return 0.5 * f.mass * (f.vx * f.vx + f.vy * f.vy + f.vz * f.vz) >= MIN_CONSEQUENTIAL_KE;
   }
 
   /** Fastest live fragment, for choosing the debris-phase step. */
@@ -188,7 +189,7 @@ export class FragmentSystem {
     let v = 0;
     for (const f of this.list) {
       if (!this.consequential(f)) continue;
-      const s = Math.hypot(f.vx, f.vy);
+      const s = Math.hypot(f.vx, f.vy, f.vz);
       if (s > v) v = s;
     }
     return v;
@@ -196,7 +197,7 @@ export class FragmentSystem {
 
   totalEnergy() {
     let e = 0;
-    for (const f of this.list) if (f.alive) e += 0.5 * f.mass * (f.vx * f.vx + f.vy * f.vy);
+    for (const f of this.list) if (f.alive) e += 0.5 * f.mass * (f.vx * f.vx + f.vy * f.vy + f.vz * f.vz);
     return e;
   }
 
@@ -232,7 +233,10 @@ export class FragmentSystem {
     for (const f of this.list) {
       f.motionDistance = 0;
       if (!f.alive || f.stopped) continue;
-      const v = Math.hypot(f.vx, f.vy);
+      // Fragments from the 3-D engine also move out of the scene plane. Plates
+      // are extruded, so their hit tests stay in the plane; the out-of-plane
+      // coordinate decides whether a component (which has a depth) is met.
+      const v = Math.hypot(f.vx, f.vy, f.vz);
       if (v < STOP_SPEED) { f.stopped = true; continue; }
       if (!f.departed && (
         (f.x > B.x1 + M && f.vx > 0) || (f.x < B.x0 - M && f.vx < 0)
@@ -243,16 +247,22 @@ export class FragmentSystem {
       const kv = k * v * dt;
       const speedScale = 1 / (1 + kv);
       const path = kv > 1e-9 ? Math.log1p(kv) / k : v * dt;     // distance covered
-      const ux = f.vx / v, uy = f.vy / v;
-      const x0 = f.x, y0 = f.y;
+      const ux = f.vx / v, uy = f.vy / v, uz = f.vz / v;
+      const x0 = f.x, y0 = f.y, z0 = f.z;
       let x1 = x0 + ux * path, y1 = y0 + uy * path - 0.5 * G * dt * dt;
-      f.vx *= speedScale; f.vy = f.vy * speedScale - G * dt;
+      f.vx *= speedScale; f.vy = f.vy * speedScale - G * dt; f.vz *= speedScale;
 
       // --- swept hits ------------------------------------------------------
       if (f.departed) { f.x = x1; f.y = y1; }
       else this.sweep(f, x0, y0, x1, y1, layers, mods, scene, tNow, internals, born);
 
       f.motionDistance = Math.hypot(f.x - x0, f.y - y0);
+      if (uz !== 0) {
+        // out-of-plane travel in proportion to how much of the step was made
+        const planned = Math.hypot(x1 - x0, y1 - y0);
+        f.z = z0 + uz * path * (planned > 1e-12 ? Math.min(1, f.motionDistance / planned) : 1);
+        if (f.stopped) f.vz = 0;
+      }
 
       if (f.trail.length === 0 || Math.hypot(f.x - f.trail[f.trail.length - 2], f.y - f.trail[f.trail.length - 1]) > 0.01) {
         f.trail.push(f.x, f.y);
@@ -270,6 +280,11 @@ export class FragmentSystem {
     if (seg < 1e-12) { f.x = x1; f.y = y1; return; }
     const ux = sx / seg, uy = sy / seg;
 
+    // out-of-plane slope of the path: chords through plates are longer by
+    // this factor, and z at a distance t along the in-plane path is z0 + zs*t
+    const vin = Math.hypot(f.vx, f.vy);
+    const k3 = f.vz ? Math.hypot(vin, f.vz) / Math.max(vin, 1e-9) : 1;
+    const zs = f.vz ? f.vz / Math.max(vin, 1e-9) : 0;
     const events = [];
     for (const L of layers) {
       const c = clipLine(L.poly, x0, y0, ux, uy);
@@ -285,8 +300,15 @@ export class FragmentSystem {
     for (const { m, poly } of mods) {
       if (m.type === 'void') continue;
       const c = clipLine(poly, x0, y0, ux, uy);
-      if (!c || c.tOut <= 0 || c.tIn <= 0 || c.tIn > seg) continue;
-      events.push({ kind: 'module', m, tIn: c.tIn, tOut: c.tOut, nx: c.nx, ny: c.ny });
+      if (!c || c.tOut <= 0 || c.tIn > seg) continue;
+      // The box is only where the component might be. A hit is the path
+      // meeting the component's SHAPE - the figure, the rack, the block - and
+      // a piece that threads between its parts carries on. 3-D debris is
+      // tested against the solid, 2-D debris against the silhouette.
+      const solid = zs !== 0 || f.z !== 0;
+      const hit = pathHit(m, x0, y0, f.z, ux, uy, zs, Math.max(0, c.tIn), Math.min(c.tOut, seg), !solid);
+      if (!hit) continue;
+      events.push({ kind: 'module', m, tIn: hit.t, tOut: c.tOut, nx: c.nx, ny: c.ny, part: hit.part });
     }
     events.sort((a, b) => a.tIn - b.tIn);
 
@@ -297,7 +319,7 @@ export class FragmentSystem {
         const crossing = f.inside.get(e.L.id);
         if (crossing?.plugMass > 1e-5) {
           born.push({
-            x: x0 + ux * e.tIn, y: y0 + uy * e.tIn, vx: f.vx, vy: f.vy,
+            x: x0 + ux * e.tIn, y: y0 + uy * e.tIn, z: f.z + zs * e.tIn, vx: f.vx, vy: f.vy, vz: f.vz,
             mass: crossing.plugMass, size: f.size, kind: 'plug', matKey: e.L.mat.key,
             bornAt: tNow, source: 'plug',
           });
@@ -305,22 +327,22 @@ export class FragmentSystem {
         f.inside.delete(e.L.id);
         continue;
       }
-      const v = Math.hypot(f.vx, f.vy);
+      const v = Math.hypot(f.vx, f.vy, f.vz);
       if (v < STOP_SPEED) {
-        reach = e.tIn; f.stopped = true; f.vx = 0; f.vy = 0; break;
+        reach = e.tIn; f.stopped = true; f.vx = 0; f.vy = 0; f.vz = 0; break;
       }
       if (e.kind === 'layer') {
-        const chord = Math.max(e.tOut - e.tIn, 0);
+        const chord = Math.max(e.tOut - e.tIn, 0) * k3;
         const res = perforate(f, chord, e.L.mat);
         e.L.fragHits = (e.L.fragHits || 0) + 1;
         f.x = x0 + ux * e.tIn; f.y = y0 + uy * e.tIn;
         if (!res.through) {
           // it comes to rest part-way in; how far follows from the energy it
           // spent, never beyond the far face
-          const frac = clamp(0.5 * Math.hypot(f.vx, f.vy) / Math.max(res.vbl, 1), 0.1, 0.9);
-          const travel = Math.min(chord * frac, Math.max(0, reach - e.tIn));
+          const frac = clamp(0.5 * v / Math.max(res.vbl, 1), 0.1, 0.9);
+          const travel = Math.min(chord / k3 * frac, Math.max(0, reach - e.tIn));
           f.x += ux * travel; f.y += uy * travel;
-          f.stopped = true; f.vx = 0; f.vy = 0;
+          f.stopped = true; f.vx = 0; f.vy = 0; f.vz = 0;
           f.embeddedIn = e.L.label || e.L.material;
           this.stoppedInPlate++;
           // one line per plate, not one per piece: six hundred fragments
@@ -337,7 +359,7 @@ export class FragmentSystem {
         }
         this.perforations++;
         const s = res.vr / Math.max(v, 1e-6);
-        f.vx *= s; f.vy *= s;
+        f.vx *= s; f.vy *= s; f.vz *= s;
         f.inside.set(e.L.id, { plugMass: res.plugMass });
         // Spend the remaining travel from the ENTRY at the reduced speed.
         // Jumping to tOut teleports through a thick plate and creates exit
@@ -350,19 +372,19 @@ export class FragmentSystem {
         const cosT = Math.max(0.25, Math.abs(e.nx * ux + e.ny * uy));
         const casing = perforate(f, m.casing / cosT, scene.casingMat);
         if (!casing.through) {
-          f.stopped = true; f.vx = 0; f.vy = 0;
+          f.stopped = true; f.vx = 0; f.vy = 0; f.vz = 0;
           this.stoppedByCasing++;
           this.log.add(tNow, 'frag-casing',
             `Fragment ${f.id} stopped by ${MODULE_TYPES[m.type].label} casing`, 0);
           return;
         }
         const s = casing.vr / Math.max(v, 1e-6);
-        f.vx *= s; f.vy *= s;
-        const vr = Math.hypot(f.vx, f.vy);
+        f.vx *= s; f.vy *= s; f.vz *= s;
+        const vr = Math.hypot(f.vx, f.vy, f.vz);
         const en = 0.5 * f.mass * vr * vr;
-        internals.applyHit(m, { energy: en, mass: f.mass, velocity: vr, source: 'fragment', t: tNow, x: f.x, y: f.y });
+        internals.applyHit(m, { energy: en, mass: f.mass, velocity: vr, source: 'fragment', t: tNow, x: f.x, y: f.y, z: f.z + zs * e.tIn, part: e.part });
         this.impacts.push({ x: f.x, y: f.y, e: en, t: tNow, module: m.id });
-        f.stopped = true; f.vx = 0; f.vy = 0;
+        f.stopped = true; f.vx = 0; f.vy = 0; f.vz = 0;
         return;
       }
     }
@@ -376,7 +398,7 @@ export class FragmentSystem {
  * Returns {through, vr, mass, plugMass, vbl}.
  */
 export function perforate(f, t, mat) {
-  const v = Math.hypot(f.vx, f.vy);
+  const v = Math.hypot(f.vx, f.vy, f.vz || 0);
   // an explosive layer (the charge of a reactive cassette) is a few millimetres
   // of soft filler between two plates: a fragment passes through it, it does
   // not cut a steel-like plug out of it

@@ -60,7 +60,7 @@
  */
 
 import { clamp } from '../core/math.js';
-import { TUNE } from './tuning.js';
+import { TUNE, TUNE3 } from './tuning.js';
 
 /**
  * Flow stress the plastic bond works at: the yield plus the share of the
@@ -125,6 +125,47 @@ export function derivePD(m, dx, mRatio, h) {
     cWave,
     erosionResist: m.erosionResist,
     selfSharpening: !!m.selfSharpening,
+  };
+}
+
+/**
+ * 3-D counterpart of derivePD, for the lattice engine in sim/pd/domain3.js.
+ *
+ * Bond-based peridynamics in 3-D has a fixed Poisson's ratio of 1/4, so the
+ * bulk modulus of the bond network is K = 2E/3. The micromodulus and the yield
+ * stretch are taken from the stencil's own lattice sums (see lattice3.js)
+ * rather than from the continuum integrals:
+ *
+ *   c   = 18 K / (S dx^4)            exact bulk modulus in the interior
+ *   s_y = Y_flow / (gY E)            lattice flows at the material flow stress
+ *
+ * `yieldMul` carries the 3-D calibration factor for the class of body the
+ * material is used in (TUNE3.plateYield etc.); it is 1 when the handbook flow
+ * stress is used as it stands.
+ *
+ * @param {object} m    material record
+ * @param {number} dx   lattice spacing (m)
+ * @param {object} lat  stencil from makeStencil()
+ */
+export function derivePD3(m, dx, lat) {
+  const delta = lat.rmax * dx;
+  const K = (2 / 3) * m.E;
+  const c = (18 * K) / (lat.S * dx * dx * dx * dx);
+  const s0 = Math.sqrt((5 * m.G0) / (9 * K * delta));
+  const flow = flowStress(m, TUNE3.hardening);
+  const sy = flow / (lat.gY * m.E);
+  const sf = Math.max(m.epsF * (m.class === 'metal' ? TUNE3.failMetal : 1), sy * 1.05);
+  // cap on the isotropic (mean) bond stretch in tension. Pressure is 3K*sIso
+  // = 2E*sIso, so this puts the hydrostatic tension limit near 2*UTS - the
+  // order of a steel's spall strength, as in the 2-D engine.
+  const sTen = Math.max(m.UTS / m.E, sy);
+  const cWave = Math.sqrt(m.E / m.rho);
+  return {
+    key: m.key, delta, c, s0, sf, sTen, sy,
+    epsF: m.epsF, brittle: m.brittle, weibull: m.weibull, compFail: !!m.compFail,
+    jcC: m.jcC || 0, jcM: m.jcM || 1, Tm: m.Tm || 1800, cp: m.cp || 477,
+    rho: m.rho, E: m.E, Y: flow, cWave,
+    erosionResist: m.erosionResist, selfSharpening: !!m.selfSharpening,
   };
 }
 

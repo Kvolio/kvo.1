@@ -48,6 +48,7 @@
  */
 
 import { MODULE_TYPES } from './scene.js';
+import { PART_WEIGHT } from './modules.js';
 import { SEV } from '../core/events.js';
 
 /**
@@ -57,7 +58,7 @@ import { SEV } from '../core/events.js';
 export const CONSEQUENCE = {
   crew: { perHit: 80, at: 0.02, kind: 'crew', event: 'crew-casualty', sev: SEV.MAJOR,
     text: (m, h) => `Crew casualty${m.label ? ` (${m.label})` : ''} — ${h.energy.toFixed(0)} J strike from ${h.source}`
-      + ` (incapacitation criterion ~80 J per fragment)` },
+      + `${h.part ? ` to the ${h.part}` : ''} (incapacitation criterion ~80 J per fragment to the torso)` },
   ammo: { perHit: 1400, at: 0.3, kind: 'K', event: 'ammo-reaction', sev: SEV.CRITICAL,
     text: () => 'AMMUNITION REACTION — stowed charges initiated by the strike' },
   fuel: { perHit: 2500, at: 0.3, kind: 'fire', event: 'fuel-fire', sev: SEV.MAJOR,
@@ -95,14 +96,22 @@ export class InternalDamage {
     const tough = Math.max(m.tough ?? spec.tough, 1);
     // accumulated damage: repeated small hits add up, a single large hit can
     // destroy outright
-    m.integrity = Math.max(0, m.integrity * Math.exp(-hit.energy / tough));
+    // `count`: identical simultaneous strikes (the 3-D engine's mirror twins)
+    const count = hit.count || 1;
+    // WHERE it was hit matters: the same fragment through the chest and
+    // through a hand are different events (modules.js). The weight scales how
+    // much of the strike's energy counts against the component.
+    const weight = hit.part ? (PART_WEIGHT[hit.part] ?? 1) : 1;
+    hit.effective = hit.energy * weight;
+    m.integrity = Math.max(0, m.integrity * Math.exp(-count * hit.effective / tough));
     m.hits.push(hit);
+    if (count > 1) m.hits.push({ ...hit, z: -(hit.z || 0), count: 0 });
     m.peakHit = Math.max(m.peakHit || 0, hit.energy);
 
     const c = CONSEQUENCE[m.type];
     const perHit = m.perHit ?? c?.perHit;
     // a single strike over the per-hit threshold takes the component out
-    if (perHit && hit.energy >= perHit) m.integrity = Math.min(m.integrity, 0.02);
+    if (perHit && hit.effective >= perHit) m.integrity = Math.min(m.integrity, 0.02);
 
     const prev = m.state;
     if (m.integrity <= 0.02) m.state = 'destroyed';

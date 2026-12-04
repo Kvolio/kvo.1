@@ -17,6 +17,7 @@
 
 import { ensureCCW, pointInPoly, rayPoly, polyBounds, DEG, clamp } from '../core/math.js';
 import { getMaterial } from '../materials/database.js';
+import { moduleDepth } from './modules.js';
 
 let uid = 1;
 
@@ -366,6 +367,15 @@ export class Scene {
     s.setModules(j.modules || []);
     return s;
   }
+}
+
+/**
+ * Half the out-of-plane depth of a component. The scene is drawn as a section,
+ * but a component is a solid: the 3-D engine and its debris need to know how
+ * far it extends either side of the section plane.
+ */
+export function moduleHalfDepth(m) {
+  return 0.5 * moduleDepth(m);
 }
 
 export function modulePoly(m) {

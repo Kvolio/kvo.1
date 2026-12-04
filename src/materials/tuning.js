@@ -130,3 +130,62 @@ export const TUNE = {
    *  calibres a 50 mm plate dished 225 mm under an 88 mm HE burst. */
   freeZoneBlast: 1.5,
 };
+
+/**
+ * 3-D ENGINE CALIBRATION
+ * ======================
+ *
+ * The 3-D lattice needs far fewer fitted numbers than the 2-D slice, because
+ * most of the slice's knobs exist to stand in for the missing dimension:
+ * out-of-plane confinement, the obliquity closures, the rod-specific plate
+ * softening and the free-zone clamps all describe things a 3-D plate simply
+ * does. What remains is the mapping from handbook properties to a bond that
+ * is elastic-perfectly-plastic:
+ */
+export const TUNE3 = {
+  /** Share of the Y-to-UTS interval the plastic bond works at (as TUNE.hardening). */
+  hardening: 0.4,
+  /**
+   * Bond failure stretch of a metal as a multiple of its handbook elongation.
+   * This is the constant that sets how much work it takes to open a hole: a
+   * lattice cannot flow without breaking bonds, so the stretch at which they
+   * break decides how far material is dragged before it lets go. Measured on
+   * the 8.8 cm PzGr. 39 against de Marre (124 mm): 3.0 -> 79 mm (0.64),
+   * 1.5 -> 125 mm (1.01), 1.0 -> 139 mm (1.12). Plate flow stress, by
+   * contrast, barely matters (x0.6 moves the limit by 18 %), and shot
+   * strength not at all.
+   */
+  failMetal: 1.5,
+  /** Limit on accumulated plastic stretch, as a multiple of the tensile failure stretch. */
+  compDuct: 4.0,
+  /**
+   * Bulk stiffness in compression relative to the bond network's own
+   * K = 2E/3. A bond-based solid is locked at Poisson's ratio 1/4; a real
+   * steel (nu ~ 0.29) has K = E/(3(1-2nu)) = 0.79 E, i.e. 1.19x the network
+   * value. Supplied through the isotropic term so that shock impedance in
+   * compression is the material's, not the lattice's.
+   */
+  confinement: 1.19,
+  /**
+   * Dynamic flow stress of armour metal as a multiple of the quasi-static
+   * flow stress the database gives. With the lattice-sum yield calibration a
+   * value of 1 would be "handbook strength"; the remainder is strain-rate
+   * hardening at ballistic rates beyond what the Johnson-Cook term in the bond
+   * supplies, and is fitted against de Marre.
+   */
+  plateYield: 1.0,
+  /** As plateYield, for ceramics (confined compressive strength). */
+  ceramicYield: 1.0,
+  /** Exponent compressing the dynamic strength of metals softer than RHA (as TUNE.softMetalExp). */
+  softMetalExp: 0.42,
+  /** Flow-stress multiplier on projectile bodies (shot, caps, shell walls). */
+  shotYield: 1.0,
+  /** Flow-stress multiplier on the penetrator of APDS/APFSDS rounds. */
+  rodYield: 1.0,
+  /** Failure-stretch multiplier on the penetrator of APDS/APFSDS rounds. */
+  rodDuctility: 1.0,
+  friction: 0.15,
+  /** Absorbing/clamped boundary starts this many plate thicknesses (line of sight) plus freeZoneD diameters from the shot line. */
+  freeZoneD: 3.0,
+  freeZoneT: 1.0,
+};

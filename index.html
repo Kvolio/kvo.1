@@ -146,6 +146,14 @@ button.danger:hover{background:#3a1814;color:#ffd5ce;border-color:var(--danger)}
 canvas#viewport{cursor:crosshair}
 /* the upper layers are painted over the base but must not steal the pointer */
 canvas#viewportField,canvas#viewportFx{pointer-events:none}
+/* 2-D and 3-D views are two renderers over the same state; only one is shown */
+#view:not(.v3d) canvas#viewport3d{display:none}
+#view.v3d canvas#viewport,#view.v3d canvas#viewportField,#view.v3d canvas#viewportFx{visibility:hidden}
+canvas#viewport3d{cursor:grab;touch-action:none}
+#viewmode{position:absolute;left:12px;bottom:54px;display:flex;gap:4px;z-index:4}
+#viewmode button{min-width:44px;min-height:36px;padding:6px 10px;font-weight:700;background:rgba(17,22,30,.82);backdrop-filter:blur(6px)}
+#viewmode button.on{background:var(--accent);color:#06131a;border-color:var(--accent)}
+#viewhint{position:absolute;left:12px;bottom:98px;font-size:11px;color:var(--dim);pointer-events:none;max-width:60%}
 
 #hud{position:absolute;left:12px;top:12px;pointer-events:none;display:flex;flex-direction:column;gap:4px}
 .chip{background:rgba(10,14,20,.78);border:1px solid var(--edge2);border-radius:var(--r2);
@@ -290,6 +298,13 @@ a{color:var(--accent)}
       <canvas id="viewport"></canvas>
       <canvas id="viewportField"></canvas>
       <canvas id="viewportFx"></canvas>
+      <canvas id="viewport3d"></canvas>
+      <div id="viewmode">
+        <button id="btnView2d" title="Section through the shot (2D view)">2D</button>
+        <button id="btnView3d" title="Perspective view (3D)">3D</button>
+        <button id="btnCut" title="Cutaway / whole object">◐</button>
+      </div>
+      <div id="viewhint"></div>
       <div id="hud"></div>
       <div id="legend"></div>
     </div>

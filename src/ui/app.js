@@ -18,6 +18,7 @@ import { PROJECTILE_TYPES, TYPE_ORDER, makeProjectileConfig } from '../sim/proje
 import { Scene, makeLayer, makeModule, expandEra, MODULE_TYPES } from '../sim/scene.js';
 import { CONSEQUENCE } from '../sim/internals.js';
 import { QUALITY } from '../sim/world.js';
+import { QUALITY3 } from '../sim/world3.js';
 import { FIELD_MODES, RAMP_DAMAGE, RAMP_PLASTIC, RAMP_TEMP, RAMP_VELOCITY, RAMP_STRESS, rgb } from '../render/palette.js';
 import * as U from '../core/units.js';
 import { ROLE } from '../sim/pd/domain.js';
@@ -71,8 +72,11 @@ function dataLine(m) {
 }
 
 export class App {
-  constructor(world, renderer, camera) {
+  constructor(world, renderer, camera, renderer3 = null) {
     this.world = world; this.renderer = renderer; this.cam = camera;
+    this.r3 = renderer3 && renderer3.ok ? renderer3 : null;
+    this.view = '2d';
+    try { if (this.r3 && localStorage.getItem('tb.view') === '3d') this.view = '3d'; } catch (e) { /* storage unavailable */ }
     // the setup section last used, so a reload lands where the user was working
     this.setupTab = 'threat';
     try { this.setupTab = localStorage.getItem('tb.setupTab') || 'threat'; } catch (e) { /* storage unavailable */ }
@@ -88,13 +92,20 @@ export class App {
     this.buildRight();
     this.bindTop();
     this.bindViewport();
+    this.bindViewport3();
     this.bindKeys();
+    this.setView(this.view, true);
     this.world.bus.on('fired', () => this.refreshRight());
     this.world.bus.on('finished', () => this.refreshRight());
     this.world.bus.on('reset', () => this.refreshRight());
     this.world.bus.on('impact-begin', (info) => {
       // pull in to a scale where the deformation is actually legible
       if (this.cam.follow !== 'off') this.cam.setZoom(Math.min(this.cam.w, this.cam.h) / info.span);
+      if (this.r3 && this.follow3 !== false) {
+        const c = this.r3.cam;
+        c.target = [info.x + this.world.scene.losTotal * 0.5, info.y, 0];
+        c.dist = Math.min(c.dist, info.span * 1.9 / Math.tan(c.fov / 2) * 0.5);
+      }
     });
     this.lastPanelRefresh = 0;
   }
@@ -297,8 +308,33 @@ export class App {
       p.body.appendChild(el('div', { class: 'hint' }, TIERS[w.device.tier].note));
     }
 
+    // ENGINE. The same peridynamic model on two lattices: a full 3-D lattice
+    // (half of it, mirrored about the shot plane) or a 2-D slice through it.
+    const engSeg = el('div', { class: 'seg choices', role: 'radiogroup', 'aria-label': 'Solver' });
+    for (const [key, label, sub] of [['3d', '3D lattice', 'real geometry'], ['2d', '2D slice', 'finer, faster']]) {
+      const on = (w.is3D ? '3d' : '2d') === key;
+      engSeg.appendChild(el('button', {
+        class: on ? 'on' : '', role: 'radio', 'aria-checked': on ? 'true' : 'false',
+        onclick: () => {
+          if (this.world.state === 'impact' || this.world.state === 'settle') this.world.reset();
+          w.setEngine(key);
+          try { localStorage.setItem('tb.engine', key); } catch (e) { /* storage unavailable */ }
+          this.setView(this.view, true);
+          this.refreshLeft(); this.refreshRight();
+        },
+      }, el('b', {}, label), el('small', {}, sub)));
+    }
+    p.body.appendChild(el('div', { class: 'row stack' }, el('label', {}, 'Solver'), engSeg));
+    p.body.appendChild(el('div', { class: 'hint' }, w.is3D
+      ? 'Projectile and armour are meshed as solids: a shell is a body of revolution with its real mass, '
+        + 'a plug is held all round its edge. Coarser than the 2D slice for the same device, and slower. '
+        + 'Either solver can be looked at in the 2D section or the 3D view.'
+      : 'A plane-strain slice through the shot: fine resolution and fast, but depth is represented by '
+        + 'calibrated factors rather than simulated. Either solver can be looked at in the 2D section or the 3D view.'));
+
+    const QT = w.is3D ? QUALITY3 : QUALITY;
     p.body.appendChild(row('Discretisation', select(
-      Object.keys(QUALITY).map((k) => ({ value: k, label: QUALITY[k].label })),
+      Object.keys(QT).map((k) => ({ value: k, label: QT[k].label })),
       w.settings.quality, (v) => { w.settings.quality = v; this.refreshRight(); },
     )));
 
@@ -1027,8 +1063,15 @@ export class App {
     $('btnStep10').onclick = () => { this.goLive(); w.paused = true; w.requestSteps(10); this.syncPlayBtn(); };
     $('btnDocs').onclick = () => window.open('./docs/model.html', '_blank');
 
-    $('btnZoomIn').onclick = () => this.cam.setZoom(this.cam.targetScale * 1.4);
-    $('btnZoomOut').onclick = () => this.cam.setZoom(this.cam.targetScale / 1.4);
+    $('btnZoomIn').onclick = () => (this.view === '3d' && this.r3 ? this.r3.cam.zoom(1.4) : this.cam.setZoom(this.cam.targetScale * 1.4));
+    $('btnZoomOut').onclick = () => (this.view === '3d' && this.r3 ? this.r3.cam.zoom(1 / 1.4) : this.cam.setZoom(this.cam.targetScale / 1.4));
+    $('btnView2d').onclick = () => this.setView('2d');
+    $('btnView3d').onclick = () => this.setView('3d');
+    $('btnCut').onclick = () => {
+      if (!this.r3) return;
+      this.r3.opts.whole = !this.r3.opts.whole;
+      this.setView(this.view, true);
+    };
     $('btnFit').onclick = () => this.fit();
     this.btnFollow = $('btnFollow');
     this.btnFollow.classList.add('on');
@@ -1143,7 +1186,86 @@ export class App {
   }
 
   /** Frame the target without changing the follow mode. */
-  frameScene() { this.cam.frame(this.world.scene.bounds()); }
+  frameScene() {
+    this.cam.frame(this.world.scene.bounds());
+    if (this.r3) {
+      // the 3-D view frames the round as well as the target: it is a solid
+      // object in the scene, not a marker on a section
+      const b = { ...this.world.scene.bounds() };
+      const p = this.world.projectile;
+      if (p && this.world.state !== 'done') {
+        const L = p.geom.length;
+        b.x0 = Math.min(b.x0, p.x - L); b.x1 = Math.max(b.x1, p.x + L);
+        b.y0 = Math.min(b.y0, p.y - L * 0.5); b.y1 = Math.max(b.y1, p.y + L * 0.5);
+      }
+      this.r3.resize();
+      this.r3.cam.frame(b); this.follow3 = true;
+    }
+  }
+
+  /**
+   * Switch between the section view and the perspective view. They are two
+   * renderers over the same state, so this can be done at any time, including
+   * in the middle of a run or while scrubbing a recording.
+   */
+  setView(v, quiet = false) {
+    if (v === '3d' && !this.r3) v = '2d';
+    this.view = v;
+    try { localStorage.setItem('tb.view', v); } catch (e) { /* storage unavailable */ }
+    const $ = (id) => document.getElementById(id);
+    $('view').classList.toggle('v3d', v === '3d');
+    $('btnView2d').classList.toggle('on', v === '2d');
+    $('btnView3d').classList.toggle('on', v === '3d');
+    $('btnView3d').disabled = !this.r3;
+    $('btnCut').style.display = v === '3d' ? '' : 'none';
+    $('btnCut').classList.toggle('on', !!(this.r3 && this.r3.opts.whole));
+    $('btnCut').title = this.r3 && this.r3.opts.whole ? 'Showing the whole object — tap for cutaway' : 'Cutaway — tap to show the whole object';
+    const hint = $('viewhint');
+    if (v === '3d') {
+      const eng = this.world.is3D ? '' : ' · 2D engine: one layer of nodes';
+      hint.textContent = `drag to orbit · pinch to zoom · two fingers to pan${eng}`;
+    } else {
+      hint.textContent = this.world.is3D ? 'section through the shot plane' : '';
+    }
+    if (!quiet) this.refreshLeft();
+  }
+
+  bindViewport3() {
+    const c = document.getElementById('viewport3d');
+    if (!c || !this.r3) return;
+    const cam = this.r3.cam;
+    const pointers = new Map();
+    let pinch = 0, mid = null;
+    c.addEventListener('pointerdown', (e) => {
+      try { c.setPointerCapture(e.pointerId); } catch (err) { /* non-fatal */ }
+      pointers.set(e.pointerId, [e.clientX, e.clientY, e.button, e.shiftKey]);
+      pinch = 0; mid = null;
+    });
+    c.addEventListener('pointermove', (e) => {
+      const prev = pointers.get(e.pointerId);
+      if (!prev) return;
+      const dx = e.clientX - prev[0], dy = e.clientY - prev[1];
+      pointers.set(e.pointerId, [e.clientX, e.clientY, prev[2], prev[3]]);
+      const dpr = this.r3.pixelRatio;
+      if (pointers.size >= 2) {
+        const [a, b] = [...pointers.values()];
+        const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+        const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+        if (pinch > 0) cam.zoom(d / pinch);
+        if (mid) cam.pan((m[0] - mid[0]) * dpr, (m[1] - mid[1]) * dpr);
+        pinch = d; mid = m;
+        this.follow3 = false;
+        return;
+      }
+      if (prev[2] === 2 || prev[2] === 1 || prev[3]) { cam.pan(dx * dpr, dy * dpr); this.follow3 = false; }
+      else cam.orbit(dx, dy);
+    });
+    const up = (e) => { pointers.delete(e.pointerId); pinch = 0; mid = null; };
+    c.addEventListener('pointerup', up);
+    c.addEventListener('pointercancel', up);
+    c.addEventListener('contextmenu', (e) => e.preventDefault());
+    c.addEventListener('wheel', (e) => { e.preventDefault(); cam.zoom(Math.exp(-e.deltaY * 0.0016)); }, { passive: false });
+  }
 
   bindViewport() {
     const c = this.renderer.canvas;
@@ -1279,8 +1401,17 @@ export class App {
       const s = w.stats;
       push(`<b>armour defeated</b> ${U.len(s.armourDefeated || 0)} of ${U.len(w.scene.normalTotal)}`
         + `  ·  tip ${U.len(s.maxDepth)} from the struck face`);
-      push(`<b>penetrator</b> ${U.mass(s.residualMass)} @ ${U.vel(s.residualVelocity)}`
-        + `  ·  ${U.mass(s.attachedMass || 0)} coherent  ·  lost ${U.mass(s.erodedMass)}`);
+      // After break-out the remnant leaves the meshed zone and flies on as
+      // fragments, so the live "still in the mesh" figures fall to nothing.
+      // What the round was when it came through is the meaningful number.
+      const ap = s.atPerforation;
+      if (ap) {
+        push(`<b>penetrator</b> ${U.mass(ap.mass)} @ ${U.vel(ap.velocity)} at break-out`
+          + `  ·  ${U.mass(ap.attached || 0)} in one piece  ·  ${U.mass(ap.eroded || 0)} shed`);
+      } else {
+        push(`<b>penetrator</b> ${U.mass(s.residualMass)} @ ${U.vel(s.residualVelocity)}`
+          + `  ·  ${U.mass(s.attachedMass || 0)} in one piece  ·  ${U.mass(s.erodedMass)} shed`);
+      }
       push(`<b>armour</b> ${s.brokenBonds.toLocaleString()} failed bonds · spall ${U.mass(s.spallMass)} · bulge ${U.len(s.backfaceBulge)}`);
       if (s.perforated) push('<b>PERFORATED</b>', true);
       if (s.ricochet) push('<b>RICOCHET</b>', true);

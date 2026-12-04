@@ -17,6 +17,7 @@ import { World, QUALITY } from './sim/world.js';
 import { Scene } from './sim/scene.js';
 import { Camera } from './render/camera.js';
 import { Renderer } from './render/renderer.js';
+import { Renderer3 } from './render/render3d.js';
 import { App } from './ui/app.js';
 import { PRESETS } from './ui/presets.js';
 import { makeProjectileConfig } from './sim/projectileTypes.js';
@@ -35,6 +36,11 @@ const renderer = new Renderer({
   fx: document.getElementById('viewportFx'),
 }, camera);
 
+// The 3-D view is a second renderer over the same state. It colours nodes
+// with the 2-D renderer's own function, so the two views cannot disagree.
+const renderer3 = new Renderer3(document.getElementById('viewport3d'),
+  (d, i, frame) => renderer.nodeColor(d, i, frame));
+
 // The measured tier sets the discretisation. This is the *only* place the
 // device influences the model: it chooses the node budget, exactly as the
 // Discretisation control does. Nothing about the physics differs between
@@ -43,8 +49,17 @@ world.settings.quality = device.tierSpec.quality;
 world.settings.deviceTier = device.tier;
 world.recorder.setCapacity(device.tier === 'high' ? 480 : device.tier === 'balanced' ? 360 : 240);
 renderer.setPixelRatio(governor.pixelRatio());
+renderer3.setPixelRatio(governor.pixelRatio());
 world.device = device;
 world.governor = governor;
+
+// The solver is 3-D unless the user has chosen the 2-D slice. (World itself
+// defaults to the slice so that the headless tools keep their baselines.)
+let engine = '3d';
+try { engine = localStorage.getItem('tb.engine') || '3d'; } catch (e) { /* storage unavailable */ }
+const forced = new URLSearchParams(location.search).get('engine');
+if (forced === '2d' || forced === '3d') engine = forced;
+world.settings.engine = engine === '2d' ? '2d' : '3d';
 
 // ------------------------------------------------------------------ scene
 
@@ -56,10 +71,11 @@ world.setProjectile(makeProjectileConfig(p0.projectile.type, p0.projectile));
 // a tier change between shots also changes the recorder's memory footprint
 world.bus.on('tier-changed', ({ tier }) => {
   renderer.setPixelRatio(governor.pixelRatio());
+  renderer3.setPixelRatio(governor.pixelRatio());
   world.recorder.setCapacity(tier === 'high' ? 480 : tier === 'balanced' ? 360 : 240);
 });
 
-const app = new App(world, renderer, camera);
+const app = new App(world, renderer, camera, renderer3);
 renderer.resize();          // the camera needs the real viewport before framing
 app.frameScene();           // frame the target but leave the camera following
 app.updateLegend();
@@ -104,7 +120,13 @@ function frame(now) {
   if (skipNext) { skipNext = false; requestAnimationFrame(frame); return; }
   const dt = Math.min(raw / 1000, 0.1);
 
-  if (governor.update(raw)) renderer.setPixelRatio(governor.pixelRatio());
+  // While the 3-D solver is working the frame time is the solver's, not the
+  // display's: lowering the drawing resolution would not buy anything back.
+  const solving3 = world.is3D && (world.state === 'impact' || world.state === 'settle');
+  if (!solving3 && governor.update(raw)) {
+    renderer.setPixelRatio(governor.pixelRatio());
+    renderer3.setPixelRatio(governor.pixelRatio());
+  }
 
   // carry any user overrides of the model knobs onto a freshly built solver
   if (world.solver) {
@@ -115,7 +137,8 @@ function frame(now) {
 
   if (!renderer.frameOverride) world.update(dt);
   camera.update(world, dt);
-  renderer.draw(world);
+  if (app.view === '3d' && renderer3.ok) renderer3.draw(world, renderer.frameOverride);
+  else renderer.draw(world);
 
   acc += dt;
   if (acc > 0.1) { acc = 0; app.tick(); }
@@ -130,4 +153,4 @@ window.addEventListener('resize', () => {
 });
 
 // expose for console-level inspection; this is a research tool, not a kiosk
-window.TBS = { world, camera, renderer, app, device, governor, TIERS, QUALITY };
+window.TBS = { world, camera, renderer, renderer3, app, device, governor, TIERS, QUALITY };

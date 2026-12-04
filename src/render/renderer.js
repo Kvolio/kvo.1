@@ -219,8 +219,14 @@ export class Renderer {
     const mode = this.opts.field;
     const S = FIELD_SCALES;
 
+    // A 3-D RUN IN THE 2-D VIEW IS A SECTION
+    // The 3-D lattice has many layers of nodes behind one another. Drawn
+    // flat they would pile up in the same pixels, so this view shows only the
+    // layer on the plane of symmetry - the cut through the middle of the
+    // shot, which is the picture the 2-D engine draws.
+    const cut = this.sectionCut(d);
     if (frame && frame.px) {
-      const px = frame.px, py = frame.py, alv = frame.alv;
+      const px = frame.px, py = frame.py, alv = frame.alv, pz = cut ? frame.pz : null;
       const src = mode === 'material' || mode === 'damage' ? frame.dmg
         : mode === 'plastic' ? frame.pls
           : mode === 'temp' ? frame.tmp
@@ -228,13 +234,13 @@ export class Renderer {
       for (let i = 0; i < n; i++) {
         pos[i * 2] = px[i]; pos[i * 2 + 1] = py[i];
         val[i] = src[i] * (1 / 255);
-        flag[i] = alv[i] & 1 ? ((alv[i] & 2) ? 3 : 1) : 0;
+        flag[i] = (alv[i] & 1) && !(pz && pz[i] >= cut) ? ((alv[i] & 2) ? 3 : 1) : 0;
       }
     } else {
-      const px = d.px, py = d.py, alive = d.alive, flags = d.flags;
+      const px = d.px, py = d.py, alive = d.alive, flags = d.flags, pz = cut ? d.pz : null;
       for (let i = 0; i < n; i++) {
         pos[i * 2] = px[i]; pos[i * 2 + 1] = py[i];
-        flag[i] = alive[i] ? ((flags[i] & 8) ? 3 : 1) : 0;
+        flag[i] = alive[i] && !(pz && pz[i] >= cut) ? ((flags[i] & 8) ? 3 : 1) : 0;
       }
       switch (mode) {
         case 'plastic':
@@ -259,6 +265,17 @@ export class Renderer {
       }
     }
     return n;
+  }
+
+  /** Thickness of the section shown for a 3-D domain (0 for a 2-D one). */
+  sectionCut(d) { return d && d.dim === 3 ? d.dx * 1.0 : 0; }
+
+  /** Is node i hidden because it is behind the section plane? */
+  behindSection(d, i, frame) {
+    const cut = this.sectionCut(d);
+    if (!cut) return false;
+    const pz = frame && frame.pz ? frame.pz : d.pz;
+    return pz[i] >= cut;
   }
 
   /** Node sprite size in device pixels at the current zoom. */
@@ -637,6 +654,8 @@ export class Renderer {
     const size = Math.max(1, d.dx * cam.scale * this.opts.nodeGain * 1.42);
     const half = size / 2;
     const [ex, ey] = this.nodeExtrudeVec(size);
+    const cut = this.sectionCut(d);
+    const pzs = cut ? (frame && frame.pz ? frame.pz : d.pz) : null;
 
     // cull to viewport
     const margin = size * 2;
@@ -649,6 +668,7 @@ export class Renderer {
       ctx.fillStyle = 'rgba(6,9,14,0.6)';
       for (let i = 0; i < n; i++) {
         if (alv ? !(alv[i] & 1) : !d.alive[i]) continue;
+        if (cut && pzs[i] >= cut) continue;
         const [sx, sy] = cam.toScreen(px[i], py[i]);
         if (!inView(sx, sy)) continue;
         ctx.fillRect(sx - half, sy - half, size, size);
@@ -662,6 +682,7 @@ export class Renderer {
     const buckets = new Map();
     for (let i = 0; i < n; i++) {
       if (alv ? !(alv[i] & 1) : !d.alive[i]) continue;
+      if (cut && pzs[i] >= cut) continue;
       const [sx, sy] = cam.toScreen(px[i], py[i]);
       if (!inView(sx, sy)) continue;
       const c = this.nodeColor(d, i, frame);
@@ -686,6 +707,7 @@ export class Renderer {
         const free = alv ? (alv[i] & 2) : (d.flags[i] & 8);
         if (!free) continue;
         if (alv ? !(alv[i] & 1) : !d.alive[i]) continue;
+        if (cut && pzs[i] >= cut) continue;
         const [sx, sy] = cam.toScreen(px[i], py[i]);
         if (!inView(sx, sy)) continue;
         ctx.rect(sx - half, sy - half, size, size);
@@ -706,7 +728,7 @@ export class Renderer {
     ctx.lineWidth = 1 * this.dpr;
     ctx.beginPath();
     for (let i = 0; i < d.n; i += stride) {
-      if (!d.alive[i]) continue;
+      if (!d.alive[i] || this.behindSection(d, i, frame)) continue;
       const v = Math.hypot(d.vx[i], d.vy[i]);
       if (v < 25) continue;
       const [sx, sy] = cam.toScreen(px[i], py[i]);
@@ -908,7 +930,7 @@ export class Renderer {
       const tol = Math.max(d.dx * 0.75, (12 * (this.dpr || 1)) / Math.max(this.cam.scale, 1e-6));
       let best = -1, bd = tol * tol;
       for (let i = 0; i < d.n; i++) {
-        if (!d.alive[i]) continue;
+        if (!d.alive[i] || this.behindSection(d, i, null)) continue;
         const dx = d.px[i] - wx, dy = d.py[i] - wy;
         const r = dx * dx + dy * dy;
         if (r < bd) { bd = r; best = i; }

@@ -30,7 +30,9 @@
 
 import { PDDomain, ROLE, BOND } from './pd/domain.js';
 import { PDSolver } from './pd/solver.js';
-import { Scene, modulePoly } from './scene.js';
+import { buildDomain3, QUALITY3 } from './world3.js';
+import { Scene, modulePoly, moduleHalfDepth } from './scene.js';
+import { partAt } from './modules.js';
 import { Projectile } from './projectile.js';
 import { makeProjectileConfig, PROJECTILE_TYPES } from './projectileTypes.js';
 import { FragmentSystem } from './fragments.js';
@@ -106,6 +108,11 @@ export class World {
       deterministic: false,     // fixed sub-steps: reproducible, not adaptive
       eraEfficiency: 0.45,      // Gurney sandwich efficiency for ERA (see sim/era.js)
       recordedFrames: 600,      // frames kept for scrubbing; see fire()
+      // '3d' = the cubic-lattice engine (sim/pd/domain3.js): a real body of
+      // revolution against a real plate. '2d' = the plane-strain slice, which
+      // is several times faster and needs correction factors for the missing
+      // dimension. See MODEL.md 2.
+      engine: '2d',
     };
 
     this.state = 'idle';
@@ -134,11 +141,21 @@ export class World {
 
   // ---------------------------------------------------------------- config
 
+  get is3D() { return this.settings.engine === '3d'; }
+
   setProjectile(cfg) {
     this.projectileCfg = cfg;
-    this.projectile = new Projectile(cfg);
+    this.projectile = new Projectile(cfg, { dim: this.is3D ? 3 : 2 });
     this.reset();
     return this;
+  }
+
+  /** Switch engines; the projectile's mass model follows. */
+  setEngine(engine) {
+    const e = engine === '3d' ? '3d' : '2d';
+    if (this.settings.engine === e) return this;
+    this.settings.engine = e;
+    return this.setProjectile(this.projectileCfg);
   }
 
   setScene(scene) {
@@ -188,7 +205,11 @@ export class World {
   }
 
   /** Bytes of frame buffer per recorded frame at the current discretisation. */
-  bytesPerFrame() { return QUALITY[this.settings.quality].budget * 14; }
+  bytesPerFrame() {
+    // 3-D frames carry a third coordinate, and their node count is the 3-D budget
+    if (this.is3D) return (QUALITY3[this.settings.quality] || QUALITY3.normal).budget * 18;
+    return QUALITY[this.settings.quality].budget * 14;
+  }
 
   /**
    * Frames the recorder will actually keep: what was asked for, clipped to a
@@ -205,7 +226,7 @@ export class World {
   fire() {
     // Re-tier from what the previous run actually cost. The node budget cannot
     // change mid-impact, so this is the one safe moment to revise it.
-    if (this.governor && !this.settings.deterministic && this.perf.impactFrames > 40) {
+    if (this.governor && !this.is3D && !this.settings.deterministic && this.perf.impactFrames > 40) {
       const mean = this.perf.impactMs / this.perf.impactFrames;
       const meanSteps = this.perf.impactSubsteps / this.perf.impactFrames;
       const moved = this.governor.reviewAfterRun(mean, meanSteps, QUALITY[this.settings.quality].substeps);
@@ -225,6 +246,11 @@ export class World {
     // panel next to the estimate, so a phone that cannot hold 2000 frames of
     // an ultra mesh says so instead of quietly recording 600.
     this.recorder.setCapacity(this.frameCapacity());
+    // A 3-D shot produces far more frames than the buffer holds, and each full
+    // solver checkpoint is ~10 MB: keep the whole event at an even spacing,
+    // with only a handful of checkpoints.
+    this.recorder.autoThin = this.is3D;
+    this.recorder.keyEvery = this.is3D ? Math.max(20, 2 * Math.ceil(this.recorder.maxFrames / 8)) : 20;
     this.reset();
     this.state = 'flight';
     this.paused = false;
@@ -253,7 +279,8 @@ export class World {
       this.pendingSteps = 0;
     }
 
-    const q = QUALITY[this.settings.quality];
+    // deterministic 3-D runs take a fixed 4 steps per update
+    const q = this.is3D ? { substeps: 4 } : QUALITY[this.settings.quality];
     const scale = (this.settings.autoSlow && (this.state === 'impact' || this.state === 'settle'))
       ? this.settings.impactTimeScale : this.settings.timeScale;
     let want = clamp(realDt, 0, 0.05) * scale;
@@ -302,6 +329,10 @@ export class World {
       const r = (this.simTime - sim0) / realDt;
       this.perf.playRate = this.perf.playRate ? this.perf.playRate * 0.9 + r * 0.1 : r;
     }
+    if ((this.state === 'impact' || this.state === 'settle') && this.perf.stepsLastFrame > 0) {
+      const per = this.perf.msLastFrame / this.perf.stepsLastFrame;
+      this.perf.stepMs = this.perf.stepMs ? this.perf.stepMs * 0.8 + per * 0.2 : per;
+    }
     if (this.state === 'impact') {
       this.perf.impactMs += this.perf.msLastFrame;
       this.perf.impactSubsteps += this.perf.stepsLastFrame;
@@ -326,6 +357,15 @@ export class World {
     // comparison between two configurations. Setting `deterministic` fixes the
     // count so a run depends only on its inputs.
     if (this.settings.deterministic) return q.substeps;
+    if (this.is3D) {
+      // A 3-D step costs tens of milliseconds, so the frame rate is set by the
+      // solver, not the display. Take as many steps as fit in ~45 ms (about
+      // 20 frames a second) and never more than the time scale asks for.
+      const per = this.perf.stepMs || 30;
+      const n3 = clamp(Math.floor(45 / per), 1, 24);
+      this.perf.substeps = Math.max(1, Math.min(n3, wantSteps));
+      return this.perf.substeps;
+    }
     const ms = this.perf.avgMs;
     let n = this.perf.substeps || q.substeps;
     // FASTER PLAYBACK. The quality level's sub-step count used to be a hard
@@ -467,11 +507,76 @@ export class World {
 
   beginImpact(hits) {
     const p = this.projectile;
-    const plan = this.meshPlan();
     const [dirx, diry] = normalize(p.vx, p.vy);
     // curved layers are measured in their frame at the point this shot meets
     // them; flat layers are unaffected (see Scene.aimAt)
     this.scene.aimAt(p.x, p.y, dirx, diry);
+    const built = this.is3D ? buildDomain3(this, hits) : this.buildDomain2(hits, dirx, diry);
+    const { dom, plan, dx, length } = built;
+
+    this.domain = dom;
+    this.solver = built.solver;
+    this.cassettes = buildCassettes(this.scene, dom);
+    this.eraLastT = this.simTime;
+    this.state = 'impact';
+    this.impactStartTime = this.simTime;
+    this.impactKE0 = this.solver.kinetic();
+    this.projectile.state = 'meshed';
+    this.coastMode = false;
+    this.contactSeen = false;
+    this.progressMark = 0;
+    this.lastProgressTime = null;
+    this.truncationLogged = false;
+
+    // record what was actually meshed so the user can audit the discretisation
+    this.meshInfo = {
+      particles: dom.n, bonds: dom.nb, dx, delta: dom.delta, slab: dom.slab, dim: dom.dim || 2,
+      width: plan.width, length, dt: this.solver.dt,
+      acrossPenetrator: p.geom.penDiameter / dx,
+      throughThickness: this.scene.activeLayers().map((L) => L.thickness / dx),
+    };
+    this.log.add(this.simTime, 'mesh',
+      `${dom.dim === 3 ? '3-D lattice' : 'Continuum domain'} built — ${dom.n} nodes${dom.dim === 3 ? ' (half, mirrored)' : ''}, `
+      + `${dom.nb} bonds, dx = ${(dx * 1000).toFixed(2)} mm, dt = ${(this.solver.dt * 1e9).toFixed(0)} ns`,
+      SEV.INFO, this.meshInfo);
+    if (plan.overBudget) {
+      this.log.add(this.simTime, 'over-budget',
+        `This shot needs ${dom.n} nodes, more than the ${plan.budget} the quality level allows: a slender `
+        + 'penetrator is never meshed below four nodes across, and the target is thick. It will run slower.', SEV.NOTE);
+    }
+    if (plan.eraFloor) {
+      this.log.add(this.simTime, 'era-resolution',
+        'Shaped charge against live ERA: meshed at the Ultra node budget whatever the quality setting, '
+        + 'because below it the cassette plates are too coarse to meet the jet (see MODEL.md 5.1a)', SEV.NOTE);
+    }
+    // A layer thinner than a couple of lattice spacings is not being simulated
+    // as a layer, and anything that depends on it behaving like one - an ERA
+    // cassette's plates above all - will be wrong. Say so rather than quietly
+    // producing a number.
+    const through = this.meshInfo.throughThickness;
+    let worst = Infinity, worstIdx = -1;
+    through.forEach((t, i) => { if (t < worst) { worst = t; worstIdx = i; } });
+    this.meshInfo.minNodesThroughLayer = worst;
+    if (worstIdx >= 0 && worst < 2) {
+      const L = this.scene.activeLayers()[worstIdx];
+      this.log.add(this.simTime, 'under-resolved',
+        `${L.label || L.mat.name} is ${(L.thickness * 1000).toFixed(1)} mm against a `
+        + `${(dx * 1000).toFixed(2)} mm lattice — ${worst.toFixed(1)} nodes through it. `
+        + `A layer this thin cannot behave as a plate: raise Discretisation or narrow the `
+        + `deformable zone before trusting anything that depends on it.`, SEV.MAJOR);
+    }
+    this.log.add(this.simTime, 'contact', 'Continuum phase armed — projectile within a few lattice spacings', SEV.NOTE);
+    this.bus.emit('impact-begin', {
+      // a sensible viewing scale: about a dozen calibres across the frame
+      span: Math.max(this.projectile.geom.penDiameter * 14, this.scene.losTotal * 3.2, plan.width * 0.55),
+      x: p.x, y: p.y,
+    });
+  }
+
+  /** Size and build the 2-D slice for the shot about to land. */
+  buildDomain2(hits, dirx, diry) {
+    const p = this.projectile;
+    const plan = this.meshPlan();
 
     // corridor extent: from behind the tail to past the last thing it can reach
     const back = p.geom.length + 6 * plan.dx0;
@@ -563,58 +668,7 @@ export class World {
       : plan.chemical ? Infinity
         : TUNE.freeZoneD * plan.refD + TUNE.freeZoneT * this.scene.losTotal;
     dom.applyLateralBC((x, y) => !!this.scene.isSolid(x, y), freeHalf);
-
-    this.domain = dom;
-    this.solver = new PDSolver(dom);
-    this.cassettes = buildCassettes(this.scene, dom);
-    this.eraLastT = this.simTime;
-    this.state = 'impact';
-    this.impactStartTime = this.simTime;
-    this.impactKE0 = this.solver.kinetic();
-    this.projectile.state = 'meshed';
-    this.coastMode = false;
-    this.contactSeen = false;
-    this.progressMark = 0;
-    this.lastProgressTime = null;
-    this.truncationLogged = false;
-
-    // record what was actually meshed so the user can audit the discretisation
-    this.meshInfo = {
-      particles: dom.n, bonds: dom.nb, dx, delta: dom.delta, slab: dom.slab,
-      width: plan.width, length, dt: this.solver.dt,
-      acrossPenetrator: p.geom.penDiameter / dx,
-      throughThickness: this.scene.activeLayers().map((L) => L.thickness / dx),
-    };
-    this.log.add(this.simTime, 'mesh',
-      `Continuum domain built — ${dom.n} nodes, ${dom.nb} bonds, dx = ${(dx * 1000).toFixed(2)} mm, ` +
-      `dt = ${(this.solver.dt * 1e9).toFixed(0)} ns`, SEV.INFO, this.meshInfo);
-    if (plan.eraFloor) {
-      this.log.add(this.simTime, 'era-resolution',
-        'Shaped charge against live ERA: meshed at the Ultra node budget whatever the quality setting, '
-        + 'because below it the cassette plates are too coarse to meet the jet (see MODEL.md 5.1a)', SEV.NOTE);
-    }
-    // A layer thinner than a couple of lattice spacings is not being simulated
-    // as a layer, and anything that depends on it behaving like one - an ERA
-    // cassette's plates above all - will be wrong. Say so rather than quietly
-    // producing a number.
-    const through = this.meshInfo.throughThickness;
-    let worst = Infinity, worstIdx = -1;
-    through.forEach((t, i) => { if (t < worst) { worst = t; worstIdx = i; } });
-    this.meshInfo.minNodesThroughLayer = worst;
-    if (worstIdx >= 0 && worst < 2) {
-      const L = this.scene.activeLayers()[worstIdx];
-      this.log.add(this.simTime, 'under-resolved',
-        `${L.label || L.mat.name} is ${(L.thickness * 1000).toFixed(1)} mm against a `
-        + `${(dx * 1000).toFixed(2)} mm lattice — ${worst.toFixed(1)} nodes through it. `
-        + `A layer this thin cannot behave as a plate: raise Discretisation or narrow the `
-        + `deformable zone before trusting anything that depends on it.`, SEV.MAJOR);
-    }
-    this.log.add(this.simTime, 'contact', 'Continuum phase armed — projectile within a few lattice spacings', SEV.NOTE);
-    this.bus.emit('impact-begin', {
-      // a sensible viewing scale: about a dozen calibres across the frame
-      span: Math.max(this.projectile.geom.penDiameter * 14, this.scene.losTotal * 3.2, plan.width * 0.55),
-      x: p.x, y: p.y,
-    });
+    return { dom, solver: new PDSolver(dom), plan, dx, length };
   }
 
   assembleDomain({ dx, width, length, originX, originY, dirx, diry, mRatio }) {
@@ -792,10 +846,11 @@ export class World {
     }
     if (this.state === 'settle') {
       // bleed residual elastic ringing so the permanent set is what remains
+      const vz = d.dim === 3 ? d.vz : null;
       for (let i = 0; i < d.n; i++) {
         if (!d.alive[i]) continue;
-        const sp = Math.hypot(d.vx[i], d.vy[i]);
-        if (sp < 120) { d.vx[i] *= 0.90; d.vy[i] *= 0.90; }
+        const sp = vz ? Math.hypot(d.vx[i], d.vy[i], vz[i]) : Math.hypot(d.vx[i], d.vy[i]);
+        if (sp < 120) { d.vx[i] *= 0.90; d.vy[i] *= 0.90; if (vz) vz[i] *= 0.90; }
       }
       if (this.simTime - this.settleTime > 4e-5 && this.fragments.liveCount === 0) this.beginDebris('settled');
       else if (this.simTime - this.settleTime > 1.2e-4) this.beginDebris('settled');
@@ -857,6 +912,7 @@ export class World {
       if (d.vx[i] * d.vx[i] + d.vy[i] * d.vy[i] < 400) continue;
       d.px[i] += d.vx[i] * dt;
       d.py[i] += d.vy[i] * dt;
+      if (d.dim === 3) d.pz[i] = Math.abs(d.pz[i] + d.vz[i] * dt);
     }
     s.time += dt;
     this.coastMode = true;
@@ -1133,23 +1189,31 @@ export class World {
       let seen = this.moduleStruck.sets.get(m.id);
       if (!seen) { seen = new Set(); this.moduleStruck.sets.set(m.id, seen); }
       const poly = modulePoly(m);
+      const d3 = d.dim === 3, hd = moduleHalfDepth(m);
       for (let i = 0; i < d.n; i++) {
         if (!d.alive[i] || seen.has(i)) continue;
-        const v2 = d.vx[i] * d.vx[i] + d.vy[i] * d.vy[i];
+        let v2 = d.vx[i] * d.vx[i] + d.vy[i] * d.vy[i];
+        if (d3) { if (d.pz[i] > hd) continue; v2 += d.vz[i] * d.vz[i]; }
         if (v2 < 2500) continue;
         if (!pointInPoly(poly, d.px[i], d.py[i])) continue;
+        // inside the component's box is not yet a hit: it has to meet the
+        // component's shape (its silhouette in 2-D, its solid in 3-D)
+        const part = partAt(m, d.px[i], d.py[i], d3 ? d.pz[i] : null);
+        if (!part) continue;
         seen.add(i);
         const e = 0.5 * d.mass[i] * v2;
         const free = d.role[i] !== ROLE.ARMOUR || (d.flags[i] & 8);
+        // in 3-D each node has a twin across the section plane, striking at the
+        // same instant with the same energy: two strikes, not one of double
         this.internals.applyHit(m, {
-          energy: e, mass: d.mass[i], velocity: Math.sqrt(v2),
+          energy: e, mass: d.mass[i], velocity: Math.sqrt(v2), count: d.sym || 1, part,
           source: d.role[i] === ROLE.PENETRATOR ? 'penetrator'
             : d.role[i] === ROLE.ARMOUR ? (free ? 'spall' : 'plate bulge') : 'fragment',
-          t: this.simTime, x: d.px[i], y: d.py[i],
+          t: this.simTime, x: d.px[i], y: d.py[i], z: d3 ? d.pz[i] : 0,
         });
         // a loose piece spends itself on the component; plate still bonded to
         // the armour is held by the armour, not by a velocity cut
-        if (free) { d.vx[i] *= 0.25; d.vy[i] *= 0.25; }
+        if (free) { d.vx[i] *= 0.25; d.vy[i] *= 0.25; if (d3) d.vz[i] *= 0.25; }
       }
     }
   }
@@ -1190,11 +1254,14 @@ export class World {
       const dx = d.px[i] - d.ox, dy = d.py[i] - d.oy;
       const s = dx * d.ax + dy * d.ay;
       const u = dx * d.bx + dy * d.by;
-      const lateral = Math.abs(u) >= halfW;
+      const d3 = d.dim === 3;
+      // 3-D: the far wall out of plane is a side wall like the other two
+      const lateral = Math.abs(u) >= halfW || (d3 && d.pz[i] >= d.depth + d.dx);
       const ends = s <= -d.dx || s >= d.length + d.dx;
       const pen = d.role[i] !== ROLE.ARMOUR && d.role[i] !== ROLE.MODULE;
       const free = pen || (fl & 8) !== 0;
-      const v = Math.hypot(d.vx[i], d.vy[i]);
+      const v = d3 ? Math.hypot(d.vx[i], d.vy[i], d.vz[i]) : Math.hypot(d.vx[i], d.vy[i]);
+      const SYM = d.sym || 1;
       if (force) {
         // end of the continuum phase: loose, moving material that is not
         // sitting inside a plate goes ballistic; everything else rests
@@ -1226,19 +1293,19 @@ export class World {
       const gas = (fl & 16) !== 0 || d.matTable[d.matIndex[i]].mat.class === 'explosive';
       if (v < 12 || inPlate || gas || !this.fragments.accepts(ke)) {
         d.alive[i] = 0;
-        this.stats.retiredMass = (this.stats.retiredMass || 0) + d.mass[i];
-        this.stats.retiredCount = (this.stats.retiredCount || 0) + 1;
+        this.stats.retiredMass = (this.stats.retiredMass || 0) + d.mass[i] * SYM;
+        this.stats.retiredCount = (this.stats.retiredCount || 0) + SYM;
         // Keep its momentum on the books if it was part of the projectile.
         // Dropping a slow piece silently RAISES the reported remnant speed,
         // which is one of the ways the round appears to accelerate.
         if (pen) {
-          this.retiredProjM = (this.retiredProjM || 0) + d.mass[i];
-          this.retiredProjPX = (this.retiredProjPX || 0) + d.vx[i] * d.mass[i];
-          this.retiredProjPY = (this.retiredProjPY || 0) + d.vy[i] * d.mass[i];
+          this.retiredProjM = (this.retiredProjM || 0) + d.mass[i] * SYM;
+          this.retiredProjPX = (this.retiredProjPX || 0) + d.vx[i] * d.mass[i] * SYM;
+          this.retiredProjPY = (this.retiredProjPY || 0) + d.vy[i] * d.mass[i] * SYM;
         }
         continue;
       }
-      this.fragments.add({
+      const frag = {
         x: d.px[i], y: d.py[i], vx: d.vx[i], vy: d.vy[i],
         mass: d.mass[i], size: d.dx * 1.1,
         kind: d.role[i] === ROLE.PENETRATOR ? 'penetrator' : d.role[i] === ROLE.ARMOUR ? 'spall' : 'casing',
@@ -1253,7 +1320,12 @@ export class World {
           plastic: d.plStrain[i] / Math.max(d.matTable[d.matIndex[i]].pd.epsF * 3, 1e-4),
           temp: d.temp[i], stress: d.virial[i], nodeSize: d.dx,
         },
-      });
+      };
+      if (d3) {
+        // the piece and its twin across the section plane both fly on
+        this.fragments.add({ ...frag, z: d.pz[i], vz: d.vz[i] });
+        this.fragments.add({ ...frag, z: -d.pz[i], vz: -d.vz[i], twin: true });
+      } else this.fragments.add(frag);
       d.alive[i] = 0;
     }
   }
@@ -1347,6 +1419,11 @@ export class World {
     const ax = d.ax, ay = d.ay;             // shot direction
     const channelHalfWidth = this.projectile.geom.penDiameter * 0.9;
     const channelRadius = this.projectile.geom.penDiameter * 2.0;
+    // 3-D: only half the body is meshed, so every mass and energy read off the
+    // lattice is doubled before it is reported; and "distance from the shot
+    // line" is radial rather than a distance within the plane.
+    const SYM = d.sym || 1;
+    const pz = d.dim === 3 ? d.pz : null, rz = d.dim === 3 ? d.rz : null;
 
     // DEPTH AS A MASS PERCENTILE, NOT A SINGLE DEEPEST NODE
     // The tip of a comminuted penetrator is a cloud, and its foremost node is
@@ -1435,7 +1512,8 @@ export class World {
         // lets one ejected fragment define the penetration depth. Only material
         // still inside the channel - within a couple of penetrator diameters of
         // the shot axis - counts towards depth, velocity and perforation.
-        const lat = Math.abs((d.px[i] - d.ox) * d.bx + (d.py[i] - d.oy) * d.by);
+        let lat = Math.abs((d.px[i] - d.ox) * d.bx + (d.py[i] - d.oy) * d.by);
+        if (pz) lat = Math.hypot(lat, pz[i]);
         if (lat > channelRadius) continue;
         // material spraying back out of the crater is ejecta, not penetration
         if (d.vx[i] * ax + d.vy[i] * ay < -50) continue;
@@ -1499,7 +1577,8 @@ export class World {
         // figure once the plate is perforated. A bulge is the dishing of the
         // rear face *around* the impact.
         if (d.damage[i] < 0.45 && d.layer[i] === bulgeIdx) {
-          const lat = Math.abs((d.rx[i] - d.ox) * d.bx + (d.ry[i] - d.oy) * d.by);
+          let lat = Math.abs((d.rx[i] - d.ox) * d.bx + (d.ry[i] - d.oy) * d.by);
+          if (rz) lat = Math.hypot(lat, rz[i]);
           if (lat > channelHalfWidth) {
             const dep = Lb.depthAt(d.px[i], d.py[i]);
             const ref = Lb.depthAt(d.rx[i], d.ry[i]);
@@ -1567,11 +1646,12 @@ export class World {
     st.arrayThicknessLOS = totalLos;
     st.maxDepthLOS = Math.min(totalLos,
       Math.max(st.maxDepthLOS || 0, isFinite(deepestLos) ? deepestLos : 0));
-    st.residualMass = penMass;          // penetrator material still in the domain
-    st.attachedMass = attached;         // of that, still bonded into one body
-    st.coherentMass = coherent;         // of that, still largely undamaged
-    st.comminutedMass = Math.max(0, penMass - attached);
-    st.channelMass = chanMass;
+    st.residualMass = penMass * SYM;    // penetrator material still in the domain
+    st.attachedMass = attached * SYM;   // of that, still bonded into one body
+    st.coherentMass = coherent * SYM;   // of that, still largely undamaged
+    st.comminutedMass = Math.max(0, penMass - attached) * SYM;
+    st.channelMass = chanMass * SYM;
+    remM *= SYM; remVX *= SYM; remVY *= SYM;
     // Projectile material retired from the lattice is still projectile
     // material: it is flying on as a ballistic fragment. Leaving it out means
     // the figure ticks upward every time a slow piece is retired, which is the
@@ -1587,12 +1667,12 @@ export class World {
       : (chanMass > 0 ? Math.hypot(chanVX / chanMass, chanVY / chanMass) : 0);
     st.remnantMass = remM;
     st.residualLength = isFinite(sMax) ? Math.hypot(sMax - sMin, uMax - uMin) : 0;
-    st.residualKE = chanKE;
+    st.residualKE = chanKE * SYM;
     // "lost" means gone from the domain - promoted to a ballistic fragment or
     // retired - not merely fragmented in place
-    st.erodedMass = Math.max(0, this.penetratorMass0() - penMass);
-    st.spallMass = spall;
-    st.spallCount = freeCount;
+    st.erodedMass = Math.max(0, this.penetratorMass0() - penMass) * SYM;
+    st.spallMass = spall * SYM;
+    st.spallCount = freeCount * SYM;
     st.fragmentCount = this.fragments.count;
     st.brokenBonds = this.solver.totalBroken;
     st.backfaceBulge = bulge;
@@ -1609,15 +1689,15 @@ export class World {
       // freeze the residual state at the moment of break-out: afterwards the
       // remnant simply leaves the meshed corridor and the live counters fall
       st.atPerforation = {
-        t: this.simTime, mass: penMass, velocity: st.residualVelocity,
-        ke: chanKE, length: st.residualLength, through: massThrough,
-        eroded: this.penetratorMass0() - penMass,
-        coherent, attached,
+        t: this.simTime, mass: penMass * SYM, velocity: st.residualVelocity,
+        ke: chanKE * SYM, length: st.residualLength, through: massThrough * SYM,
+        eroded: (this.penetratorMass0() - penMass) * SYM,
+        coherent: coherent * SYM, attached: attached * SYM,
         depthNormal: st.maxDepth, depthLOS: st.maxDepthLOS,
       };
       this.log.add(this.simTime, 'perforation',
-        `PERFORATION — ${(massThrough * 1000).toFixed(0)} g through the back face at ` +
-        `${st.residualVelocity.toFixed(0)} m/s (${(chanKE / 1000).toFixed(0)} kJ in the channel)`,
+        `PERFORATION — ${(massThrough * SYM * 1000).toFixed(0)} g through the back face at ` +
+        `${st.residualVelocity.toFixed(0)} m/s (${(chanKE * SYM / 1000).toFixed(0)} kJ in the channel)`,
         SEV.CRITICAL, { ...st.atPerforation });
     }
     // ricochet: penetrator turned away and is leaving without perforating

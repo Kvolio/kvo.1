@@ -32,7 +32,7 @@ import { FIELD_SCALES } from '../render/palette.js';
 // A checkpoint must preserve the force left for Verlet's next half kick and
 // every accumulator that affects later steps. Recomputing forces on restore
 // advances constitutive history and charges dissipation a second time.
-const DOMAIN_STATE = ['px','py','vx','vy','fx','fy','temp','wPlast','damage',
+const DOMAIN_STATE = ['px','py','pz','vx','vy','vz','fx','fy','fz','temp','wPlast','damage',
   'plStrain','nBroken','flags','alive','role','bsp','bstate','bcrit',
   'flowMul','srate','theta','thetaAcc','virial'];
 const SOLVER_ARRAYS = ['bdc','bstretch','bse','isoAcc'];
@@ -64,7 +64,8 @@ function arrayBytes(snapshot) {
 
 function snapshotFragment(f) {
   return [f.x, f.y, f.vx, f.vy, f.mass, f.size, f.kind, f.motionDistance || 0,
-    f.appearance ? (Object.isFrozen(f.appearance) ? f.appearance : Object.freeze({ ...f.appearance })) : null];
+    f.appearance ? (Object.isFrozen(f.appearance) ? f.appearance : Object.freeze({ ...f.appearance })) : null,
+    f.z || 0];
 }
 
 export class Recorder {
@@ -79,6 +80,15 @@ export class Recorder {
     this.head = 0;               // ring index of logical frame 0
     this.nodeCount = -1;
     this.cursor = -1;
+    // LONG RUNS. By default the buffer is a ring: once full, the oldest frame
+    // is overwritten, so what is kept is the END of the run. A 3-D shot is
+    // computed far slower than it is drawn and produces thousands of frames;
+    // a ring would keep only its last seconds. With `autoThin` the buffer
+    // instead drops every other frame when it fills and records half as often
+    // from then on, so the whole event stays scrubbable at an even spacing.
+    this.autoThin = false;
+    this.stride = 1;
+    this.calls = 0;
   }
 
   /** Discard everything and release the pools (mesh geometry has changed). */
@@ -89,6 +99,7 @@ export class Recorder {
     this.baseId = 0; this.count = 0; this.head = 0;
     this.nodeCount = -1;
     this.cursor = -1;
+    this.stride = 1; this.calls = 0;
   }
 
   setCapacity(n) {
@@ -107,23 +118,48 @@ export class Recorder {
     this.nodeCount = n;
   }
 
-  allocSlot(n) {
+  allocSlot(n, dim3 = false) {
     return {
       id: -1, t: 0, state: '', n,
-      px: new Float32Array(n), py: new Float32Array(n),
+      px: new Float32Array(n), py: new Float32Array(n), pz: dim3 ? new Float32Array(n) : null,
       dmg: new Uint8Array(n), tmp: new Uint8Array(n), alv: new Uint8Array(n),
       pls: new Uint8Array(n), vel: new Uint8Array(n), str: new Uint8Array(n),
       frags: [], proj: null, diag: null, logLen: 0,
     };
   }
 
+  /** Halve the recording: keep every other frame, record half as often. */
+  thin() {
+    const kept = [], spare = [], idMap = new Map();
+    for (let i = 0; i < this.count; i++) {
+      const f = this.slots[i];
+      if (i % 2 === 0) { idMap.set(f.id, this.baseId + kept.length); f.id = this.baseId + kept.length; kept.push(f); }
+      else if (f && f.px) spare.push(f);
+    }
+    const keys = new Map();
+    for (const [id, k] of this.keys) {
+      if (idMap.has(id)) keys.set(idMap.get(id), k); else this.keyPool.push(k);
+    }
+    this.keys = keys;
+    this.spare = (this.spare || []).concat(spare);
+    this.slots = kept;
+    this.count = kept.length;
+    this.head = 0;
+    this.stride *= 2;
+    this.cursor = this.count - 1;
+  }
+
   capture(world) {
     const d = world.domain;
+    if (this.autoThin) {
+      if (this.calls++ % this.stride !== 0) return null;
+      if (this.count >= this.maxFrames) this.thin();
+    }
     if (!d) {
       // pre-impact frames carry only the rigid-body state
       const f = {
         id: this.baseId + this.count, t: world.simTime, state: world.state, n: 0,
-        px: null, py: null, dmg: null, tmp: null, alv: null, pls: null, vel: null, str: null,
+        px: null, py: null, pz: null, dmg: null, tmp: null, alv: null, pls: null, vel: null, str: null,
         frags: world.fragments.list.filter((x) => x.alive)
           .map(snapshotFragment),
         proj: world.projectile
@@ -142,7 +178,11 @@ export class Recorder {
       ? (this.head + this.count) % this.maxFrames
       : this.head;
     while (this.slots.length <= ring) this.slots.push(null);
-    if (!this.slots[ring]) this.slots[ring] = this.allocSlot(n);
+    const dim3 = d.dim === 3;
+    if (!this.slots[ring] || !this.slots[ring].px || this.slots[ring].px.length !== n) {
+      const re = this.spare && this.spare.length ? this.spare.pop() : null;
+      this.slots[ring] = re && re.px.length === n ? re : this.allocSlot(n, dim3);
+    }
     const f = this.slots[ring];
 
     f.id = this.baseId + this.count;
@@ -153,11 +193,13 @@ export class Recorder {
     f.diag = world.snapshotDiagnostics();
     f.proj = null;
 
-    const px = f.px, py = f.py, dmg = f.dmg, tmp = f.tmp, alv = f.alv;
+    const px = f.px, py = f.py, pz = f.pz, dmg = f.dmg, tmp = f.tmp, alv = f.alv;
     const pls = f.pls, vel = f.vel, str = f.str;
     const S = FIELD_SCALES;
+    const dvz = dim3 ? d.vz : null;
     for (let i = 0; i < n; i++) {
       px[i] = d.px[i]; py[i] = d.py[i];
+      if (pz) pz[i] = d.pz[i];
       const dv = d.damage[i] * 255;
       dmg[i] = dv > 255 ? 255 : dv;
       const tv = (d.temp[i] - 293) / S.tempSpan * 255;
@@ -168,7 +210,7 @@ export class Recorder {
       const pd = d.matTable[d.matIndex[i]].pd;
       const pv = d.plStrain[i] / Math.max(pd.epsF * 3, 1e-4) * 255;
       pls[i] = pv > 255 ? 255 : pv;
-      const sp = Math.sqrt(d.vx[i] * d.vx[i] + d.vy[i] * d.vy[i]) / S.velocity * 255;
+      const sp = Math.sqrt(d.vx[i] * d.vx[i] + d.vy[i] * d.vy[i] + (dvz ? dvz[i] * dvz[i] : 0)) / S.velocity * 255;
       vel[i] = sp > 255 ? 255 : sp;
       const sv = (0.5 + d.virial[i] / (2 * S.stress)) * 255;
       str[i] = sv > 255 ? 255 : sv < 0 ? 0 : sv;
@@ -287,7 +329,7 @@ export class Recorder {
     let b = 0;
     for (const f of this.slots) {
       if (!f || !f.px) continue;
-      b += f.px.byteLength * 2 + f.dmg.byteLength * 6;
+      b += f.px.byteLength * (f.pz ? 3 : 2) + f.dmg.byteLength * 6;
     }
     for (const k of [...this.keys.values(), ...this.keyPool]) b += arrayBytes(k.domain) + arrayBytes(k.solverArrays);
     return b;

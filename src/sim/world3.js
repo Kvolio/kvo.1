@@ -1,0 +1,212 @@
+/**
+ * 3-D ENGINE: MESH PLANNING AND DOMAIN ASSEMBLY
+ * =============================================
+ *
+ * The world orchestrates both engines; this module holds the part that is
+ * specific to the 3-D lattice - how fine it is, how much plate is meshed, and
+ * how the scene's solids are handed to PDDomain3.
+ *
+ * COST, AND WHAT IT BUYS
+ * ----------------------
+ * A 3-D lattice at spacing dx has 1/dx^3 nodes per unit volume and needs
+ * 1/dx steps per unit time, so cost goes as dx^-4. The budgets below are sized
+ * for a phone: a full-calibre shell is meshed 7-14 nodes across, a long rod
+ * 4-6 across. That is coarser than the 2-D slice, which can afford 8-19. What
+ * the third dimension buys is that nothing has to stand in for it: a shell is
+ * a body of revolution with its real mass, a plug is held all round its
+ * perimeter, a plate bends as a plate, and there are no out-of-plane
+ * correction factors to calibrate.
+ *
+ * HOW MUCH PLATE
+ * --------------
+ * Only a core of plate around the shot line is meshed (`plateHalf`); beyond it
+ * the plate is represented by an absorbing band and clamped outer rows on
+ * every side. The lattice itself may be wider than that core when the
+ * projectile is (a shaped-charge liner is a calibre across but its jet needs
+ * only a narrow column of plate).
+ */
+
+import { PDDomain3 } from './pd/domain3.js';
+import { PDSolver3 } from './pd/solver3.js';
+import { ROLE } from './pd/domain.js';
+import { bestAcross } from './pd/lattice3.js';
+import { Projectile } from './projectile.js';
+import { clamp, normalize } from '../core/math.js';
+import { TUNE3 } from '../materials/tuning.js';
+
+/**
+ * `budget`   nodes in the meshed half
+ * `across`   target nodes across a full-calibre body
+ * `rod`      target nodes across a long rod or sub-calibre core (snapped to a
+ *            spacing at which the lattice represents a disc well)
+ */
+export const QUALITY3 = {
+  low: { budget: 12000, across: 7, rod: 3.91, stencil: 'm2', label: 'Low — fastest' },
+  normal: { budget: 24000, across: 9, rod: 3.91, stencil: 'm2', label: 'Normal' },
+  high: { budget: 48000, across: 11, rod: 5.53, stencil: 'm2', label: 'High' },
+  ultra: { budget: 90000, across: 14, rod: 6.39, stencil: 'm2', label: 'Ultra — slowest' },
+};
+
+const SUBCAL = new Set(['apfsds', 'apds', 'apheds']);
+
+export function meshPlan3(w) {
+  const p = w.projectile;
+  const q = QUALITY3[w.settings.quality] || QUALITY3.normal;
+  const type = p.cfg.type;
+  const cal = p.cfg.caliber ?? p.geom.refDiameter;
+  const pen = p.geom.penDiameter;
+  const los = w.scene.losTotal;
+  const chemical = p.type.family === 'chemical';
+  const slender = SUBCAL.has(type) || pen < 0.6 * cal;
+
+  let refD, across, plateHalf, snap = false;
+  if (type === 'heat') {
+    // the jet and its hole are a small fraction of the charge diameter
+    refD = cal / 6;
+    across = q.rod;
+    plateHalf = Math.max(0.42 * cal, 3 * refD);
+  } else if (w.isBlast()) {
+    refD = cal;
+    across = q.across;
+    plateHalf = w.blastFootprint() + 2.0 * los + 0.3 * cal;
+  } else if (slender) {
+    refD = pen;
+    across = q.rod; snap = true;
+    plateHalf = 3.25 * refD;
+  } else {
+    refD = pen;
+    across = q.across;
+    plateHalf = 2.75 * refD;
+  }
+  plateHalf *= w.settings.corridorScale ?? 1;
+  return {
+    dim: 3, refD, across, snap, plateHalf, chemical, slender,
+    dx0: refD / across, budget: q.budget, stencil: q.stencil,
+  };
+}
+
+/** Largest radius of anything in the projectile that will be meshed. */
+function projectileRadius(p) {
+  let r = 0;
+  for (const part of p.meshParts()) {
+    if (p.cfg.type === 'heat' && !/liner/.test(part.label)) continue;
+    for (let i = 1; i < part.poly.length; i += 2) r = Math.max(r, Math.abs(part.poly[i]));
+  }
+  return r;
+}
+
+export function assembleDomain3(w, { dx, plateHalf, length, originX, originY, dirx, diry, stencil }) {
+  const p = w.projectile;
+  const rProj = projectileRadius(p);
+  const half = Math.max(plateHalf, rProj + 3 * dx);
+  const dom = new PDDomain3({
+    dx, origin: [originX, originY], dir: [dirx, diry],
+    length, width: 2 * half, depth: half, seed: w.settings.seed, stencil,
+  });
+  dom.plateHalf = Math.min(plateHalf, dom.depth);
+
+  let bodyId = 1;
+  const heatLinerOnly = p.cfg.type === 'heat';
+  const sub = SUBCAL.has(p.cfg.type);
+  for (const part of p.meshParts()) {
+    if (heatLinerOnly && (part.role !== 2 || !/liner/.test(part.label))) continue;
+    const pen = part.role === 1;
+    dom.addSolid({
+      rev: { poly: part.poly, x: p.x, y: p.y, ang: p.ang },
+      material: part.mat,
+      bodyId: bodyId++,
+      bondGroup: 1000,
+      role: pen ? ROLE.PENETRATOR : part.role === 3 ? ROLE.FILLER : ROLE.PROJ_AUX,
+      vel: [p.vx, p.vy],
+      fill: Projectile.fill3(part),
+      massMul: part.massMul,
+      failMul: pen && sub ? TUNE3.rodDuctility : 1,
+      strengthMul: part.mat.class === 'metal' || part.mat.class === 'ceramic'
+        ? (pen && sub ? TUNE3.rodYield : TUNE3.shotYield) : 1,
+      label: part.label,
+      partRef: part,
+      massTarget: true,
+    });
+  }
+
+  let group = 1;
+  w.scene.activeLayers().forEach((L, idx) => {
+    const prevBonded = L.bonded && idx > 0;
+    const g = prevBonded ? group : ++group;
+    dom.addSolid({
+      poly: L.poly, material: L.mat, bodyId: 100 + idx, bondGroup: g,
+      role: ROLE.ARMOUR, layerIdx: idx, label: L.label || L.mat.name,
+      limit: dom.plateHalf,
+      gradientAxis: (x, y) => L.depthAt(x, y) / L.thickness,
+    });
+  });
+  return dom;
+}
+
+/**
+ * Size and build the 3-D domain for the shot about to land.
+ * @returns {{dom, solver, plan, dx, length}}
+ */
+export function buildDomain3(w, hits) {
+  const p = w.projectile;
+  const plan = meshPlan3(w);
+  const [dirx, diry] = normalize(p.vx, p.vy);
+
+  const back = p.geom.length + 6 * plan.dx0;
+  const deepest = Math.max(
+    hits[hits.length - 1].tExit,
+    ...w.scene.modules.map((m) => Math.hypot(m.x - p.x, m.y - p.y) + Math.max(m.w, m.h)),
+    0.05,
+  );
+  const originX = p.x - dirx * back;
+  const originY = p.y - diry * back;
+  const length = back + deepest + 0.10;
+
+  // SPACING. Finer than the nominal when the budget allows, coarser when it
+  // does not - but a slender penetrator is never meshed below four nodes
+  // across (below that it is a 2x2 bar, not a rod), and a spacing is snapped
+  // to one at which the lattice represents the rod's cross-section properly.
+  const layers = w.scene.activeLayers();
+  let thinnest = Infinity;
+  for (const L of layers) if (L.thickness < thinnest) thinnest = L.thickness;
+  const dxFloor = plan.dx0 * 0.6;
+  let dxCeil = plan.snap ? plan.refD / 3.91 : plan.refD / 5;
+  // a plate needs at least a node or two through it to exist at all
+  if (isFinite(thinnest) && !plan.snap) dxCeil = Math.min(dxCeil, Math.max(thinnest / 2.2, plan.dx0 * 0.6));
+  if (w.isBlast() && isFinite(thinnest)) dxCeil = Math.min(dxCeil, thinnest / 5);
+  const snapDx = (dx) => (plan.snap ? plan.refD / bestAcross(plan.refD / dx) : dx);
+
+  let dx = snapDx(clamp(plan.dx0, dxFloor, dxCeil));
+  let plateHalf = plan.plateHalf;
+  const halfFloor = Math.max(0.7 * plan.plateHalf, 2.2 * plan.refD);
+  const args = () => ({ dx, plateHalf, length, originX, originY, dirx, diry, stencil: plan.stencil });
+  let dom = assembleDomain3(w, args());
+  let count = dom.countSites();
+  const target = plan.budget * 0.85;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const ratio = count / target;
+    let next = dx;
+    if (ratio > 1.0) next = dx * Math.cbrt(ratio) * 1.01;
+    else if (ratio < 0.6) next = dx * Math.cbrt(Math.max(ratio, 0.25));
+    else break;
+    next = snapDx(clamp(next, dxFloor, dxCeil));
+    if (Math.abs(next - dx) < dx * 0.02) break;
+    dx = next;
+    dom = assembleDomain3(w, args());
+    count = dom.countSites();
+  }
+  // over budget at the coarsest allowed spacing: give up plate before quality
+  let guard = 0;
+  while (count > plan.budget && plateHalf > halfFloor * 1.02 && guard++ < 8) {
+    plateHalf = Math.max(halfFloor, plateHalf * 0.9);
+    dom = assembleDomain3(w, args());
+    count = dom.countSites();
+  }
+  plan.overBudget = count > plan.budget * 1.1;
+  plan.plateHalf = plateHalf;
+  plan.width = 2 * plateHalf;
+  dom.build();
+  dom.applyLateralBC((x, y) => !!w.scene.isSolid(x, y), dom.plateHalf);
+  const solver = new PDSolver3(dom, { safety: w.settings.safety3 ?? 0.45 });
+  return { dom, solver, plan, dx, length };
+}

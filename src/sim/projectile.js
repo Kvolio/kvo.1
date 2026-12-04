@@ -24,8 +24,16 @@ import { buildProjectile, PROJECTILE_TYPES } from './projectileTypes.js';
 const RHO_AIR = 1.225;
 
 export class Projectile {
-  constructor(cfg) {
+  /**
+   * @param {object} cfg
+   * @param {object} [opts]
+   * @param {number} [opts.dim] 2 = the slab model (mass from section area x
+   *   slab depth x per-part scale); 3 = the body of revolution (mass from the
+   *   swept volume of each part's profile, no correction factors).
+   */
+  constructor(cfg, opts = {}) {
     this.cfg = cfg;
+    this.dim = opts.dim === 3 ? 3 : 2;
     this.geom = buildProjectile(cfg);
     this.type = PROJECTILE_TYPES[cfg.type];
     this.slab = this.geom.slab;
@@ -83,8 +91,71 @@ export class Projectile {
     this.reset();
   }
 
+  /**
+   * Solid fraction of a part in the 3-D model. Most parts are what their
+   * profile says and are meshed solid. A few are drawn as a swept block but
+   * are not solid metal: fins (a handful of thin blades), a ballistic cap (a
+   * thin shell). `fill3` on the part overrides the 2-D slab factors.
+   */
+  static fill3(part) {
+    return part.fill3 ?? ((part.thinFactor ?? 1) * (part.hollow ?? 1));
+  }
+
+  /**
+   * 3-D mass properties: every part is swept about the body axis, so the
+   * volume element of a profile cell at radius r is 2*pi*r*dA. Same
+   * first-match priority as the mesher.
+   */
+  measure3() {
+    const parts = this.geom.parts.map((p) => ({ ...p, mat: getMaterial(p.material) }));
+    let x0 = Infinity, x1 = -Infinity, rmax = 0;
+    for (const p of parts) {
+      const b = polyBounds(p.poly);
+      x0 = Math.min(x0, b.x0); x1 = Math.max(x1, b.x1);
+      rmax = Math.max(rmax, Math.abs(b.y0), Math.abs(b.y1));
+    }
+    const NX = 320, NR = 110;
+    const cw = (x1 - x0) / NX, ch = rmax / NR;
+    for (const p of parts) { p.vol = 0; p.sx = 0; p.sI = 0; p.area = 0; }
+    for (let i = 0; i < NX; i++) {
+      const x = x0 + (i + 0.5) * cw;
+      for (let j = 0; j < NR; j++) {
+        const r = (j + 0.5) * ch;
+        for (const p of parts) {
+          if (!pointInPoly(p.poly, x, r)) continue;
+          const dv = 2 * Math.PI * r * cw * ch;
+          p.vol += dv; p.sx += x * dv; p.area += 2 * cw * ch;
+          // transverse moment of inertia about the tip: x^2 + r^2/2 per unit mass
+          p.sI += (x * x + 0.5 * r * r) * dv;
+          break;
+        }
+      }
+    }
+    let m = 0, cx = 0, mNo = 0;
+    for (const p of parts) {
+      p.fill = Projectile.fill3(p);
+      p.mass = p.mat.rho * p.vol * p.fill * (p.massMul ?? 1);
+      p.cx = p.vol > 0 ? p.sx / p.vol : 0; p.cy = 0;
+      m += p.mass; cx += p.cx * p.mass;
+      if (!p.sabot) mNo += p.mass;
+    }
+    this.parts = parts;
+    this.mass0 = m;
+    this.massNoSabot = mNo;
+    this.cgx = m > 0 ? cx / m : 0;
+    this.cgy = 0;
+    let I = 0;
+    for (const p of parts) {
+      const rho = p.mat.rho * p.fill * (p.massMul ?? 1);
+      I += rho * (p.sI - 2 * this.cgx * p.sx + this.cgx * this.cgx * p.vol);
+    }
+    this.inertia0 = Math.max(I, 1e-9);
+    return this;
+  }
+
   /** Grid-sample the assembly using the mesher's first-match priority rule. */
   measure() {
+    if (this.dim === 3) return this.measure3();
     const parts = this.geom.parts.map((p) => ({ ...p, mat: getMaterial(p.material) }));
     let bb = null;
     for (const p of parts) {
