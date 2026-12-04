@@ -19,7 +19,7 @@ import { PROJECTILE_TYPES, TYPE_ORDER } from '../src/sim/projectileTypes.js';
 import { PRESETS, PRESET_ORDER } from '../src/ui/presets.js';
 import { AMMO, AMMO_ORDER, AMMO_GROUPS, ammoGroupKey, ammoLabel } from '../src/ui/ammo.js';
 import { sandwichFlyerVelocity } from '../src/sim/era.js';
-import { lanzOdermatt, lanzOdermattFamily } from '../src/sim/analytics.js';
+import { lanzOdermatt, lanzOdermattFamily, deMarreThickness } from '../src/sim/analytics.js';
 import { FragmentSystem, clipLine, perforate } from '../src/sim/fragments.js';
 import { MATERIALS, ARMOUR_KEYS, PENETRATOR_KEYS, GROUPS, sampleGradient, describeMaterial,
   getMaterial, keysFor } from '../src/materials/database.js';
@@ -1025,7 +1025,12 @@ console.log('\n== the 3-D engine ==');
     layers: [{ material: 'rha', thickness: 0.16, height: 2.0 }], engine: '3d' });
   check(!r2.verdict.perforated, `and does not perforate 160 mm (${r2.verdict.headline})`);
   const e = r.w.solver.energyAudit();
-  check(Number.isFinite(e.drift) && Math.abs(e.drift) < 0.35, `energy closure ${(e.drift * 100).toFixed(1)} %`);
+  // the books include what leaves the window (into the plate around it, with
+  // debris); a penetrating shot then shows the lattice's known excess of
+  // booked plastic and viscous work, about +40 % (MODEL.md section 4.5)
+  check(Number.isFinite(e.drift) && Math.abs(e.drift) < 0.5, `energy closure ${(e.drift * 100).toFixed(1)} %`);
+  check(Math.abs(e.E0 - 0.5 * 10.2 * 773 * 773) / (0.5 * 10.2 * 773 * 773) < 0.03,
+    `the 3-D energy books are whole-round figures (E0 ${(e.E0 / 1000).toFixed(0)} kJ for a 10.2 kg shot at 773 m/s)`);
   // chemical rounds run to completion on the 3-D lattice
   for (const [type, mm] of [['he', 20], ['hesh', 60], ['heat', 150]]) {
     try {
@@ -1135,6 +1140,27 @@ console.log('\n== chemical-energy rounds: the two engines agree ==');
   // what comes back out of a jet's crater is not the round rebounding
   check(!j2.verdict.rebound && !j2.verdict.ricochet && /Partial penetration/.test(j2.verdict.headline),
     `a stopped jet is a partial penetration, not a rebound (${j2.verdict.headline})`);
+}
+
+console.log('\n== the December 2026 recalibration ==');
+{
+  // the reference: de Marre refitted at the 30 degrees its source points were
+  // measured at (8.8 cm PzGr. 39 at 773 m/s: 143 mm, not 124)
+  const T = deMarreThickness({ velocity: 773, diameter: 0.088, mass: 10.2 });
+  check(Math.abs(T - 0.143) < 0.002, `corrected de Marre: 8.8 cm PzGr. 39 at 773 m/s -> ${(T * 1000).toFixed(0)} mm (was 124)`);
+  // a battleship shell is not declared stopped while it is still going: the
+  // 15-inch shell was cut off 145 mm into its plate at 410 m/s
+  const nv = run({ type: 'aphe', proj: { ...AMMO['15in-mk17b'].cfg }, engine: '3d', maxFrames: 60000,
+    layers: [{ material: 'rha', thickness: 0.5, height: 3 }] });
+  check(nv.verdict.perforated, `3-D: the 15-inch Mk XVIIB perforates 500 mm (${nv.verdict.headline})`);
+  // the slice says so when it is asked to do a battleship shell
+  const n2 = run({ type: 'aphe', proj: { ...AMMO['15in-mk17b'].cfg }, engine: '2d', maxFrames: 3000,
+    layers: [{ material: 'rha', thickness: 0.3, height: 3 }] });
+  check(n2.w.log.has('engine-limit'), 'the slice warns that battleship shells need the 3-D engine');
+  // uncapped shot keeps a hard nose on a tougher body
+  const ap = getMaterial('apsteel');
+  check(ap.gradient && sampleGradient(ap, 1).Y < 0.7 * ap.Y && sampleGradient(ap, 0).Y === ap.Y,
+    'AP shot steel is differentially hardened (hard nose, ~400 BHN body)');
 }
 
 console.log(`\n${failures === 0 ? 'all checks passed' : `${failures} CHECK(S) FAILED`}\n`);

@@ -94,11 +94,13 @@ td{color:var(--ink2)}
 <p>energy is doubled back. A shell is a body of revolution with its real mass</p>
 <p>(no slab factors), a plug is held all round its edge, a plate bends as a</p>
 <p>plate, and none of the slice's out-of-plane corrections (§2.3, §3.6, §3.6a)</p>
-<p>apply. One constant is fitted against an outside reference: the bond failure</p>
-<p>stretch of metals, <code>TUNE3.failMetal</code> = 1.5× the handbook elongation, set</p>
-<p>against de Marre on the 8.8 cm PzGr. 39 (124 mm). A second,</p>
-<p><code>TUNE3.blastDuctility</code>, is fitted to the slice, not to firings (§7b). Cost</p>
-<p>goes as dx⁻⁴, so the 3-D lattice is coarser</p>
+<p>apply. Three constants are fitted against outside references, all on bond</p>
+<p>failure stretch: <code>TUNE3.failMetal</code> (1.5× the handbook elongation) for the</p>
+<p>projectile's metals, <code>TUNE3.plateDuctility</code> (0.65 of that for armour) and</p>
+<p><code>TUNE3.shotDuctility</code> (2× for a full-calibre round's core), set against the</p>
+<p>corrected de Marre reference on the 8.8 cm PzGr. 39 and its trend from 618 to</p>
+<p>1000 m/s (§7c). A fourth, <code>TUNE3.blastDuctility</code>, is fitted to the slice,</p>
+<p>not to firings (§7b). Cost goes as dx⁻⁴, so the 3-D lattice is coarser</p>
 <p>than the slice for the same node budget: 7–14 nodes across a full-calibre</p>
 <p>body, 4–6 across a long rod (<code>QUALITY3</code> in <code>sim/world3.js</code>).</p>
 <p>Chemical-energy rounds use the same loading models as the slice (§5.2, §5.3)</p>
@@ -507,13 +509,32 @@ shear/compression  |s_p| ≥ 4 ε_f       (accumulated plastic stretch)</code></
 <h3 id="4-5-energy-audit">4.5 Energy audit</h3>
 <p>An explicit scheme with penalty contact and rate-dependent plasticity is not</p>
 <p>exactly conservative. Rather than hide that, the solver measures</p>
-<pre><code>drift = (KE + U_elastic + W_plastic + W_fracture + W_damping) / E₀ - 1</code></pre>
-<p>every step and reports it in the Solver diagnostics panel. **Typical drift on a</p>
-<p>kinetic-energy impact is +20 % to +60 %**, positive (numerical energy creation</p>
-<p>at the contact interface). Beyond roughly ±35 % a run should be read as</p>
-<p>qualitative. Reducing bond viscosity and refining the discretisation both</p>
-<p>reduce it. This is the single most important number for judging whether a</p>
-<p>particular run is trustworthy, which is why it is on the face of the tool.</p>
+<pre><code>drift = (KE + U_elastic + W_plastic + W_fracture + W_damping
+         + E_edge + E_debris) / E₀ - 1</code></pre>
+<p>every step and reports it in the Solver diagnostics panel. <code>E_edge</code> is the</p>
+<p>kinetic energy the absorbing and clamped rows take out of the window (it goes</p>
+<p>into the plate beyond it) and <code>E_debris</code> the kinetic energy of nodes retired</p>
+<p>from the lattice (debris handed to the fragment transport, slow pieces put to</p>
+<p>rest). Until December 2026 both were left off the books, so energy that had</p>
+<p>simply left the window read as a loss and partly cancelled the scheme's own</p>
+<p>error; the 3-D figures were also the meshed half's, half the real ones. They</p>
+<p>are now whole-round figures.</p>
+<p>What the drift measures now is the scheme's own error, and it is not small:</p>
+<div class="tw"><table><thead><tr><th>shot</th><th>engine</th><th>drift</th></tr></thead><tbody>
+<tr><td>8.8 cm PzGr. 39 through 100 mm</td><td>3-D / slice</td><td>+39 % / +43 %</td></tr>
+<tr><td>125 mm 3BM15 into 400 mm</td><td>3-D / slice</td><td>+45 % / +60 %</td></tr>
+<tr><td>105 mm HESH on 120 mm</td><td>3-D</td><td>−10 %</td></tr>
+<tr><td>two elastic blocks colliding (check)</td><td>slice</td><td>&lt; 1 %</td></tr>
+</tbody></table></div>
+<p>A penetrating shot books 30–60 % more plastic and viscous work than the</p>
+<p>motion it loses, and the excess grows with impact speed (the same shot into</p>
+<p>the same plate: −50 % at 100 m/s, where almost everything leaves as elastic</p>
+<p>waves, +30 % at 300 m/s, +43 % at 500 m/s). Elastic contact alone conserves</p>
+<p>energy, so the excess is in the lattice's plastic and viscous response at</p>
+<p>high strain rate, not in contact. It is one reason the model is calibrated</p>
+<p>against firings (de Marre, Lanz–Odermatt) rather than trusted from first</p>
+<p>principles: the calibration absorbs it. Beyond roughly ±50 % read a run as</p>
+<p>qualitative.</p>
 <h3 id="4-6-coast-fast-forward">4.6 Coast fast-forward</h3>
 <p>Crossing a standoff gap or an air gap in a spaced array is free flight. When</p>
 <p>the smallest clearance between any moving node and any solid is comfortably</p>
@@ -1117,6 +1138,8 @@ v_r    = m/(m + m_plug) · √(v² - v_bl²)    (Recht &amp; Ipson 1963)</code><
 <p>case above comes out as it should. A level plate is unaffected. The 3-D engine</p>
 <p>needs no closure and got every case right as built.</p>
 <h3 id="the-3-d-engine-against-the-references-quality-low">The 3-D engine against the references (quality Low)</h3>
+<p>*(Superseded by §7c: the de Marre reference below was 15 % low, and the 3-D</p>
+<p>engine has been recalibrated against the corrected one.)*</p>
 <p>Bisected ballistic limits at normal incidence, quality Low (<code>node tools/validate.mjs --engine 3d &lt;keys&gt;</code>); bisection resolution about ±6 %.</p>
 <div class="tw"><table><thead><tr><th>round</th><th>type</th><th>v m/s</th><th>3-D sim mm</th><th>reference mm</th><th>sim/ref</th><th>reference</th></tr></thead><tbody>
 <tr><td>2-pdr AP</td><td>AP</td><td>792</td><td>80</td><td>60</td><td>1.34</td><td>de Marre</td></tr>
@@ -1197,7 +1220,9 @@ v_r    = m/(m + m_plug) · √(v² - v_bl²)    (Recht &amp; Ipson 1963)</code><
 <p>  | slice | 359 mm | 328 mm | 441 mm |</p>
 <p>  | 3-D, fat slug (before) | 263 mm | 263 mm | 232 mm |</p>
 <p>  | 3-D, thin rod (now) | 328 mm | 319 mm | 413 mm |</p>
-<p>  Both engines go deeper at High, because the lattice jet is thinner there.</p>
+<p>  After the §7c recalibration of armour (plateDuctility) the 3-D jet reaches</p>
+<p>  309 mm at Low, 0.84 of the slice's 366. Both engines go deeper at High,</p>
+<p>  because the lattice jet is thinner there.</p>
 <p>  Neither is converged with resolution, and both are an imposed formation</p>
 <p>  (§5.3), not a simulated collapse. A 2-D jet stopped in the block was also</p>
 <p>  being headlined "Rebound — the shot was stopped and thrown back", because</p>
@@ -1308,6 +1333,161 @@ v_r    = m/(m + m_plug) · √(v² - v_bl²)    (Recht &amp; Ipson 1963)</code><
 <p>are resolved about as finely in calibres; the lattice does not know that very</p>
 <p>thick plates of the period were of lower quality than thin ones. Thin plating</p>
 <p>in front of the armour is handled as described above.</p>
+<h2 id="7c-december-2026-second-audit-the-reference-was-15-low">7c. December 2026, second audit: the reference was 15 % low</h2>
+<h3 id="the-de-marre-constant-had-been-fitted-to-30-degree-figures">The de Marre constant had been fitted to 30-degree figures</h3>
+<p><code>DEMARRE_K</code> (analytics.js) is fitted to two points: the 8.8 cm PzGr. 39</p>
+<p>defeating ~120 mm at ~800 m/s and the 76 mm M79 defeating ~109 mm at 792 m/s.</p>
+<p>Both are figures for plate laid back <strong>30 degrees</strong> from vertical (the German</p>
+<p>penetration table, and Hunnicutt's US table at 500 yd), and the fit treated</p>
+<p>them as normal impact. Refitted with the formula's own obliquity term</p>
+<p>(normal thickness = T₀ cos 30°), K falls from 66 000 to 59 700 and the</p>
+<p>normal-impact reference rises 15 %: the 8.8 cm PzGr. 39 at 773 m/s from 124</p>
+<p>to 143 mm. Two independent checks agree. The KwK 43's own German table gives</p>
+<p>233 mm vertical against 202 mm at 30° at 100 m (the same 1.15). Bird &amp;</p>
+<p>Livingston's (2001) calculated normal-impact tables, against US 240 BHN test</p>
+<p>plate, sit 0.94–1.13× the corrected value for the rounds both cover (8.8 cm</p>
+<p>KwK 36 162 mm, KwK 43 232, 7.5 cm KwK 42 185, 17-pdr APCBC 174, 76 mm M62</p>
+<p>124, 75 mm M61 88), which is what softer plate should do.</p>
+<p>Both engines had been calibrated to the low figure, so every full-calibre</p>
+<p>result was about 15 % short of normal-impact reality.</p>
+<p>Two further references were wrong in the validator:</p>
+<ul>
+<li><strong>Uncapped solid shot</strong> is now compared with de Marre × 1.15. de Marre is</li>
+</ul>
+<p>  fitted on capped rounds, and a cap costs penetration square-on against soft</p>
+<p>  plate (it is there for face-hardened plate and obliquity): Bird &amp;</p>
+<p>  Livingston give the 17-pdr's AP shot 200 mm against its APCBC's 174 from</p>
+<p>  the same gun.</p>
+<ul>
+<li><strong>APDS</strong> was compared with Tate at a fixed R_t of 5 GPa, which put the</li>
+</ul>
+<p>  17-pdr APDS at 160 mm where Bird &amp; Livingston have 275. A carbide core is</p>
+<p>  now compared like an APCR core (de Marre on the core alone: 252 mm), a</p>
+<p>  tungsten-alloy or uranium core of L/D ≥ 4 with Lanz–Odermatt.</p>
+<h3 id="the-3-d-engine-recalibrated">The 3-D engine, recalibrated</h3>
+<p><code>failMetal</code> alone could not be moved to the new reference. The lattice's</p>
+<p>plate resists too much from the front and gives way too easily from the</p>
+<p>rear: fired into a thick block the 8.8 cm shot reaches only ~55 mm, yet it</p>
+<p>perforates 125 mm plate by shearing out the back. Lowering the failure</p>
+<p>stretch raises the limit only to a flat top (0.6 of failMetal → 138 mm); below</p>
+<p>it the limit FALLS, because broken plate piles up in front of the shot. And</p>
+<p>the hard core broke up so readily that penetration grew too slowly with</p>
+<p>speed: the KwK 43 at 1000 m/s lost half its shot in a thick block, and its</p>
+<p>limit was 1.27× the KwK 36's where the tables have 1.43×. Three changes:</p>
+<ul>
+<li><code>TUNE3.plateDuctility</code> = 0.65: armour's own failure stretch, on the flat top.</li>
+<li><code>TUNE3.shotDuctility</code> = 2.0: a full-calibre round's core (not its cap: a</li>
+</ul>
+<p>  cap that cannot tear away blunts the round, as in life). The KwK 43 rises</p>
+<p>  7 % against the KwK 36, restoring most of the speed trend.</p>
+<ul>
+<li><strong>Differentially hardened AP steel.</strong> <code>apsteel</code> was ~620 BHN throughout; it</li>
+</ul>
+<p>  is now graded along the round, the nose at 620 BHN and the body behind the</p>
+<p>  shoulder tempered back to ~400 BHN, as wartime shot was made. Through-</p>
+<p>  hardened, the 2-pdr's uncapped shot went through 75 mm with 98 % of its</p>
+<p>  mass.</p>
+<p>Bisected ballistic limits, quality Low, normal impact (`node tools/validate.mjs</p>
+<p>--engine 3d &lt;keys&gt;`, about ±4 %):</p>
+<div class="tw"><table><thead><tr><th>round</th><th>type</th><th>v m/s</th><th>before: sim / old ref</th><th>now: sim mm</th><th>corrected ref mm</th><th>sim/ref</th></tr></thead><tbody>
+<tr><td>2-pdr AP</td><td>AP</td><td>792</td><td>80 / 60 (1.34)</td><td>84</td><td>80 (×1.15)</td><td>1.06</td></tr>
+<tr><td>75 mm M72</td><td>AP</td><td>619</td><td>—</td><td>116</td><td>106 (×1.15)</td><td>1.09</td></tr>
+<tr><td>90 mm M77</td><td>AP</td><td>822</td><td>173 / 138 (1.25)</td><td>185</td><td>183 (×1.15)</td><td>1.01</td></tr>
+<tr><td>5 cm PzGr. 39 (KwK 39)</td><td>APCBC</td><td>835</td><td>83 / 81 (1.02)</td><td>88</td><td>93</td><td>0.95</td></tr>
+<tr><td>75 mm M61</td><td>APCBC</td><td>618</td><td>87 / 80 (1.10)</td><td>87</td><td>92</td><td>0.95</td></tr>
+<tr><td>76 mm M62</td><td>APCBC</td><td>792</td><td>112 / 114 (0.98)</td><td>124</td><td>132</td><td>0.94</td></tr>
+<tr><td>6-pdr</td><td>APCBC</td><td>831</td><td>105 / 96 (1.09)</td><td>113</td><td>111</td><td>1.01</td></tr>
+<tr><td>17-pdr</td><td>APCBC</td><td>884</td><td>148 / 142 (1.05)</td><td>153</td><td>164</td><td>0.93</td></tr>
+<tr><td>8.8 cm PzGr. 39 (KwK 36)</td><td>APCBC</td><td>773</td><td>125 / 124 (1.01)</td><td>139</td><td>143</td><td>0.97</td></tr>
+<tr><td>7.5 cm PzGr. 39/42 (KwK 42)</td><td>APCBC</td><td>935</td><td>140 / 144 (0.97)</td><td>155</td><td>166</td><td>0.93</td></tr>
+<tr><td>8.8 cm PzGr. 39/43 (KwK 43)</td><td>APCBC</td><td>1000</td><td>166 / 178 (0.93)</td><td>191</td><td>206</td><td>0.93</td></tr>
+<tr><td>12.8 cm PzGr. 43</td><td>APCBC</td><td>920</td><td>229 / 220 (1.04)</td><td>245</td><td>254</td><td>0.97</td></tr>
+<tr><td>76 mm BR-350A</td><td>APBC</td><td>655</td><td>88 / 81 (1.10)</td><td>95</td><td>93</td><td>1.02</td></tr>
+<tr><td>76 mm BR-350B</td><td>APBC</td><td>662</td><td>92 / 84 (1.10)</td><td>102</td><td>97</td><td>1.05</td></tr>
+<tr><td>122 mm BR-471</td><td>APHE, uncapped</td><td>795</td><td>199 / 172 (1.16)</td><td>229</td><td>199</td><td>1.15</td></tr>
+<tr><td>15-inch Mk XVIIB</td><td>naval APC</td><td>732</td><td>401 / 574 (0.70)</td><td>661</td><td>663</td><td>1.00</td></tr>
+<tr><td>76 mm M93 HVAP</td><td>APCR</td><td>1036</td><td>165 / 176 (0.93)</td><td>174</td><td>204 (core)</td><td>0.86</td></tr>
+<tr><td>7.5 cm PzGr. 40</td><td>APCR</td><td>990</td><td>152 / 163 (0.93)</td><td>169</td><td>188 (core)</td><td>0.89</td></tr>
+<tr><td>17-pdr APDS</td><td>APDS</td><td>1203</td><td>162 / 167 Tate</td><td>187</td><td>252 (core)</td><td>0.74</td></tr>
+<tr><td>125 mm 3BM15</td><td>APFSDS</td><td>1780</td><td>378 / 426 (0.89)</td><td>409</td><td>426</td><td>0.96</td></tr>
+<tr><td>120 mm M829A1</td><td>APFSDS</td><td>1575</td><td>591 / 551 (1.07)</td><td>591</td><td>551</td><td>1.07</td></tr>
+</tbody></table></div>
+<p>"Before" is the engine as it was against the old reference; "×1.15" marks the</p>
+<p>uncapped-shot reference. The full-calibre rounds are inside 0.93–1.09 of the</p>
+<p>corrected reference from 618 to 1000 m/s and 40 to 381 mm. The uncapped</p>
+<p>122 mm APHE reads high (Soviet tables put BR-471 lower still than de Marre),</p>
+<p>and the carbide-cored rounds read low (below).</p>
+<h3 id="a-stopped-shell-rule-that-cut-naval-penetration-short">A stopped-shell rule that cut naval penetration short</h3>
+<p>The resolved window closes when the round has not advanced half a lattice</p>
+<p>spacing for 80 µs. A battleship shell is meshed ~54 mm coarse, so it had to</p>
+<p>advance faster than 340 m/s or be declared stopped: the 15-inch Mk XVIIB was</p>
+<p>cut off 145 mm into its plate at 410 m/s, turned into debris, and the naval</p>
+<p>rounds read 0.6 of de Marre. The wait now scales with the spacing (the</p>
+<p>penetration rate must fall below ~60 m/s). The 15-inch now perforates 661 mm</p>
+<p>against a reference of 663. Tank rounds, at spacings of 4–15 mm, are</p>
+<p>unaffected.</p>
+<h3 id="the-2-d-slice-one-plate-strength-per-class-of-round">The 2-D slice: one plate strength per class of round</h3>
+<p>With the corrected reference the slice was 25–30 % short on capped shot and</p>
+<p>20–40 % long on HVAP, APDS and long rods, i.e. wrong in both directions at</p>
+<p>once. A plane-strain section misrepresents the flow round each nose shape</p>
+<p>differently, and no single plate strength serves them all. The slice now</p>
+<p>carries a plate-strength factor per class (<code>TUNE.classPlate</code>, assigned by</p>
+<p><code>sliceClass</code> in world.js), fitted at normal impact, quality Low:</p>
+<div class="tw"><table><thead><tr><th>class</th><th>factor</th><th>rounds checked</th><th>sim / reference</th></tr></thead><tbody>
+<tr><td>capped (APC, APCBC, capped APHE)</td><td>0.73</td><td>8.8 cm KwK 36 / 43, 7.5 cm KwK 42, 12.8 cm PaK 44, 17-pdr, 6-pdr, M61, M62</td><td>0.89–1.01</td></tr>
+<tr><td>blunt (APBC)</td><td>0.75</td><td>BR-350A, BR-350B</td><td>0.98–1.06</td></tr>
+<tr><td>uncapped solid shot</td><td>0.9</td><td>2-pdr, 90 mm M77, 75 mm M72</td><td>0.97–1.06</td></tr>
+<tr><td>uncapped APHE</td><td>1.03</td><td>122 mm BR-471</td><td>0.93</td></tr>
+<tr><td>HVAP / APCR</td><td>1.14</td><td>M93, PzGr. 40, BR-365P</td><td>1.00–1.04</td></tr>
+<tr><td>carbide-cored APDS</td><td>0.9</td><td>17-pdr, 6-pdr</td><td>0.93–1.05</td></tr>
+<tr><td>rods (and alloy-cored APDS)</td><td>1.38</td><td>3BM15, 3BM42, 3BM9, M829A1, M829A3, DM53, L15</td><td>0.96–1.04</td></tr>
+</tbody></table></div>
+<p>Before, the same rounds read 0.69–0.77 (capped), 1.21 (HVAP), 1.32 (17-pdr</p>
+<p>APDS) and 1.32–1.39 (rods) against the same references. These are</p>
+<p>calibration factors of a 2-D approximation, not material properties, and</p>
+<p>they are fitted at normal impact only.</p>
+<p><strong>Battleship shells are not fitted in the slice.</strong> Against plate of half a</p>
+<p>metre and more, the slab ahead of the shell shears out as one plug and the</p>
+<p>result hardly depends on plate strength: a 15-inch shell went through 700 mm</p>
+<p>at 166–185 m/s for every factor from 0.73 to 2.5, and stuck 20 mm into</p>
+<p>900 mm. Before the stall fix above, the cut-off happened to hide this. The</p>
+<p>slice now logs a warning for shells of 200 mm and up; use the 3-D engine for</p>
+<p>naval targets.</p>
+<h3 id="still-not-right">Still not right</h3>
+<ul>
+<li><strong>Carbide cores in 3-D</strong> (HVAP, wartime APDS) shatter at first contact: the</li>
+</ul>
+<p>  lattice breaks a tungsten-carbide core at its 0.4 % tensile strain, and the</p>
+<p>  rubble does the rest. HVAP reads 0.86–0.89 and the 17-pdr APDS 0.74 of the</p>
+<p>  references. Modelled as a hard metal instead, the intact core stopped</p>
+<p>  sooner still: the lattice's frontal resistance is too high for a small,</p>
+<p>  fast core. Not fixed.</p>
+<ul>
+<li><strong>Plate hardness</strong> moves the lattice's result less than it should. Its</li>
+</ul>
+<p>  resistance is set mostly by bond failure stretch, not by strength: a 240</p>
+<p>  BHN plate (<code>rha240</code>, given RHA's ductility) is only ~7 % easier than the</p>
+<p>  340 BHN reference RHA in 3-D, where firings suggest 15–20 %. The wartime</p>
+<p>  presets use the 340 BHN RHA.</p>
+<ul>
+<li><strong>Speed trend</strong>: the 3-D limit still grows a little too slowly with speed</li>
+</ul>
+<p>  (the KwK 43 at 0.93 against the KwK 36 at 0.97).</p>
+<ul>
+<li><strong>Obliquity</strong> is checked at 30° only. There the German tables show</li>
+</ul>
+<p>  normal-impact thickness falling with the cosine of the angle (KwK 43:</p>
+<p>  202 mm at 30° against 233 mm vertical, 0.867 = cos 30°), and the 3-D engine</p>
+<p>  follows it: KwK 36 1.05, KwK 43 0.93 of the cosine-law reference (the KwK</p>
+<p>  43's own 30° limit is 0.87 of its normal-impact one). Steeper angles,</p>
+<p>  where real plate does better than the cosine law, have not been</p>
+<p>  re-measured since the recalibration; the sloped presets checked (Panther</p>
+<p>  glacis turning the 76 mm M62, the Pershing glacis defeated by the KwK 43)</p>
+<p>  come out as history has them.</p>
+<ul>
+<li>The energy audit now books energy that leaves the window (§4.5); what it</li>
+</ul>
+<p>  shows for a penetrating shot, about +40 %, is the lattice's own excess.</p>
 <h2 id="7a-accuracy-against-independent-references-audit-november-2026">7a. Accuracy against independent references (audit, November 2026)</h2>
 <p>Every number below is a <strong>bisected ballistic limit</strong> at normal incidence,</p>
 <p>quality <code>low</code> — the thickest RHA plate the round perforates — set beside an</p>

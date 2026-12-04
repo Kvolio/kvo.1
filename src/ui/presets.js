@@ -403,7 +403,7 @@ export const PRESETS = {
   },
   'pershing-glacis': {
     name: 'M26 Pershing — glacis, 102 mm at 46°',
-    note: '147 mm of line of sight, close to a Tiger I’s frontal protection on a 41-tonne tank. Fired on by the Tiger II’s 8.8 cm PzGr. 39/43, which is at the edge of defeating it: in this model the shot is turned away at 46°, so try lowering the slope or switching to the 12.8 cm round.',
+    note: '147 mm of line of sight, close to a Tiger I’s frontal protection on a 41-tonne tank. Fired on by the Tiger II’s 8.8 cm PzGr. 39/43 at the muzzle, which defeats it: about 200 mm of normal-impact penetration against 147 mm of line of sight. Use the quick setup to fire it from range and find where the Pershing’s front starts to hold.',
     projectile: { type: 'apcbc', caliber: 0.088, mass: 10.16, velocity: 1000, standoff: 1.4 },
     scene: {
       layers: [{ material: 'rha', thickness: 0.102, slope: 46, height: 1.3, label: 'glacis' }],
@@ -415,7 +415,7 @@ export const PRESETS = {
   },
   'm48-glacis': {
     name: 'M48 Patton — cast glacis, 110 mm at 60°',
-    note: 'A one-piece cast hull front: 220 mm of line of sight, which full-calibre shot of the 1950s could not reliably defeat. The T-62’s 115 mm 3BM6 long rod was the Soviet answer, and is what is fired here. In this model the steel rod turns inside the plate at 60° and is deflected, where the Lanz–Odermatt fit puts it right at the edge of perforating (MODEL.md §7a); set the slope to 45° and it goes straight through.',
+    note: 'A one-piece cast hull front: 220 mm of line of sight, which full-calibre shot of the 1950s could not reliably defeat. The T-62’s 115 mm 3BM6 long rod was the Soviet answer, and is what is fired here. At 60° it is right at the edge: the Lanz–Odermatt fit puts the rod at the margin of perforating (MODEL.md §7a). The 3-D engine gets it through with little to spare; the 2-D slice turns it away. Set the slope to 45° and it goes straight through.',
     projectile: { type: 'apfsds', caliber: 0.115, rodD: 0.030, rodLd: 12, mass: 5.5, velocity: 1615, core: 'apsteel', standoff: 2.4 },
     scene: {
       layers: [{ material: 'cast', thickness: 0.110, slope: 60, height: 1.3, label: 'cast glacis' }],

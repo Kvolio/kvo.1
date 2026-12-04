@@ -23,6 +23,19 @@ export const STEELS = [
     notes: 'The reference armour. All "RHAe" figures in the report are relative to this entry. Y and UTS are class-1 plate values; thin plate is harder than this, thick plate softer. The solver works at the strain-hardened flow stress between them (see materials/derive.js).',
   }),
   mat({
+    key: 'rha240',
+    name: 'WWII rolled test plate (240 BHN)',
+    class: 'metal', group: 'steel-rha', uses: ['armour'], grade: 'C',
+    refs: [
+      'US WWII rolled homogeneous test plate of ~240 BHN: the plate behind Bird & Livingston (2001) penetration tables',
+      'UTS ~3.45 x BHN MPa; tough, ductile quenched-and-tempered Ni-Cr-Mo plate',
+    ],
+    rho: 7850, E: 2.1e11, nu: 0.29, Y: 7.0e8, UTS: 8.3e8, epsF: 0.17, G0: 48000, BHN: 240, jcC: 0.015,
+    Tm: 1793, cp: 477, jcM: 1.03, brittle: 0.03, weibull: 28, compFail: false, erosionResist: 0.95,
+    color: '#808a99', color2: '#4d5461',
+    notes: 'Softer and tougher than modern RHA: the plate the wartime penetration tables were fired against. Most rolled tank armour of the period was 240-300 BHN; modern class-1 RHA here is 340.',
+  }),
+  mat({
     key: 'cast',
     name: 'Cast homogeneous armour',
     class: 'metal', group: 'steel-rha', uses: ['armour', 'shell'], grade: 'C',
@@ -379,11 +392,29 @@ export const STEELS = [
     key: 'apsteel',
     name: 'Hardened AP core steel',
     class: 'metal', group: 'steel-special', uses: ['penetrator'], grade: 'C',
-    refs: ['Through-hardened AP shot steel, ~60 HRC class'],
+    refs: [
+      'AP shot steel, ~60 HRC class at the nose',
+      'Differential hardening of WWII AP shot: hard nose, body tempered back to ~40-45 HRC for toughness',
+    ],
     rho: 7850, E: 2.1e11, nu: 0.29, Y: 1.95e9, UTS: 2.15e9, epsF: 0.045, G0: 12000, BHN: 620,
     jcC: 0.01, Tm: 1793, cp: 477, jcM: 1, brittle: 0.55, weibull: 16, compFail: false,
     erosionResist: 1.25, color: '#9ea3a8', color2: '#5c6064',
-    notes: 'Hard enough to defeat plate, brittle enough to shatter on face-hardened armour above the shatter-gap velocity. That behaviour is emergent here, not scripted.',
+    // DIFFERENTIALLY HARDENED, along the round (0 = nose tip, 1 = base): the
+    // nose at the record's ~620 BHN, the body behind the shoulder tempered back
+    // to ~400 BHN (Y ~1.2 GPa, ~11 % elongation). Shot was made this way so the
+    // body would upset rather than shatter. Meshed through-hardened, an
+    // uncapped shot went through 75 mm of RHA with 98 % of its mass and read
+    // 1.34x de Marre (2-pdr) while capped shot, whose nose the cap protects,
+    // read 0.93-1.10.
+    gradient: {
+      Y: [[0, 1], [0.28, 1], [0.45, 0.64], [1, 0.62]],
+      UTS: [[0, 1], [0.28, 1], [0.45, 0.68], [1, 0.66]],
+      epsF: [[0, 1], [0.28, 1], [0.45, 2.4], [1, 2.6]],
+      G0: [[0, 1], [0.28, 1], [0.45, 3], [1, 3.2]],
+      brittle: [[0, 1], [0.28, 1], [0.45, 0.45], [1, 0.4]],
+      BHN: [[0, 1], [0.28, 1], [0.45, 0.67], [1, 0.65]],
+    },
+    notes: 'A hard nose to defeat plate on a tougher body that upsets rather than breaks. The nose is brittle enough to shatter on face-hardened armour above the shatter-gap velocity. That behaviour is emergent here, not scripted.',
   }),
   mat({
     key: 'softcap',

@@ -85,7 +85,20 @@ function reference(a) {
         mass: core ? core.mass : probe.projectile.mass, obliquity: obl }),
     };
   }
-  if (['ap', 'apc', 'apbc', 'apcbc', 'aphe', 'sapc'].includes(a.type)) {
+  if (a.type === 'ap') {
+    // UNCAPPED SOLID SHOT against homogeneous plate at normal impact goes
+    // further than capped shot: the cap is there for face-hardened plate and
+    // obliquity, and costs penetration on soft plate square-on. Bird &
+    // Livingston's tables for the same gun give the 17-pdr's AP 1.15x its
+    // APCBC (both solid shot; the US AP/APC-HE pairs show 1.15-1.24 but their
+    // APC rounds are shells). de Marre's constant is fitted on capped rounds.
+    return {
+      model: 'de Marre x1.15 (uncapped)',
+      T: 1.15 * deMarreThickness({ velocity: probe.projectile.speed, diameter: d.penDiameter,
+        mass: probe.projectile.mass, obliquity: obl }),
+    };
+  }
+  if (['apc', 'apbc', 'apcbc', 'aphe', 'sapc'].includes(a.type)) {
     return {
       model: 'de Marre',
       T: deMarreThickness({ velocity: probe.projectile.speed, diameter: d.penDiameter,
@@ -105,6 +118,25 @@ function reference(a) {
         rhoT: rha.rho, bhnT: rha.BHN, bhnP: pen.mat.BHN, v: probe.projectile.speed, obliquity: obl });
       return { model: `Lanz-Odermatt (${family})${lo.valid ? '' : ' OUT OF RANGE: ' + lo.why}`, T: lo.normal };
     }
+  }
+  if (a.type === 'apds') {
+    // A DISCARDING-SABOT CORE. A tungsten-alloy core long enough for Lanz-
+    // Odermatt (L/D >= 4) is a short rod; a carbide core is a hard, nearly
+    // rigid slug, judged like an APCR core by de Marre on the core alone.
+    // Tate with a fixed R_t used to stand in for both, and put the 17-pdr's
+    // APDS at 160 mm where Bird & Livingston's table has 275 mm (240 BHN).
+    const pen = probe.projectile.parts.find((p) => p.role === 1) || probe.projectile.parts[0];
+    const family = pen.mat.class === 'metal' ? lanzOdermattFamily(pen.mat) : null;
+    if (family && d.length / d.penDiameter >= 4) {
+      const lo = lanzOdermatt({ family, Lw: d.length, D: d.penDiameter, rhoP: pen.mat.rho,
+        rhoT: rha.rho, bhnT: rha.BHN, bhnP: pen.mat.BHN, v: probe.projectile.speed, obliquity: obl });
+      return { model: `Lanz-Odermatt (${family} core)${lo.valid ? '' : ' OUT OF RANGE: ' + lo.why}`, T: lo.normal };
+    }
+    return {
+      model: 'de Marre (core)',
+      T: deMarreThickness({ velocity: probe.projectile.speed, diameter: d.penDiameter,
+        mass: pen.mass, obliquity: obl }),
+    };
   }
   if (['apds', 'apfsds'].includes(a.type)) {
     const pen = probe.projectile.parts.find((p) => p.role === 1) || probe.projectile.parts[0];

@@ -127,6 +127,34 @@ export const TUNE = {
    *  further and take depth below 0.8 of L-O. */
   rodSoftBand: 1.5,
 
+  /**
+   * PLATE STRENGTH BY CLASS OF ROUND (world.js sliceClass), multiplying
+   * plateYield. A plane-strain section misrepresents the flow round each nose
+   * shape differently, and one plate strength left the slice 25-30 % short on
+   * capped shot and 20-40 % long on HVAP, APDS and rods against the same
+   * references the 3-D lattice meets without any such factor. Fitted at
+   * normal impact, quality Low, against corrected de Marre (x1.15 for
+   * uncapped solid shot; on the core for HVAP and carbide-cored APDS) and
+   * Lanz-Odermatt for rods (MODEL.md 7c). These are calibration factors of
+   * the 2-D approximation, not material properties.
+   */
+  classPlate: {
+    capped: 0.73,       // APC / APCBC / capped APHE / SAPC
+    blunt: 0.75,        // APBC
+    pointed: 0.9,       // uncapped solid AP shot
+    pointedShell: 1.03, // uncapped APHE (thin walls round a charge)
+    apcr: 1.14,         // HVAP / APCR (carbide core in a light body)
+    apds: 0.9,          // carbide-cored APDS
+    rod: 1.38,          // APFSDS, and APDS with a tungsten-alloy or uranium core
+    // Battleship and cruiser shells (>= 200 mm) are NOT fitted: in the slice
+    // the slab of plate ahead of the shell shears out as one plug, and the
+    // result barely depends on plate strength (a 15-inch shell went through
+    // 700 mm at 166-185 m/s for every factor from 0.73 to 2.5, then stuck
+    // 20 mm into 900 mm). The 3-D engine meets de Marre for these shells;
+    // the slice warns (World.beginImpact) and is left neutral.
+    naval: 1.0,
+  },
+
   /** Multiplier on the compressive flow limit of ceramics (see plateYield). */
   ceramicYield: 1.8,
 
@@ -170,6 +198,28 @@ export const TUNE3 = {
    * 359 / 328 / 441 mm; at the fat slug's own radius 263 / 263 / 232 mm.
    */
   jetRadius: 1.0,
+  /**
+   * Bond failure stretch of metal ARMOUR relative to failMetal (which still
+   * sets the projectile's metals). Fitted on the 8.8 cm PzGr. 39 against the
+   * corrected de Marre reference (analytics.js: K refitted at the 30 degrees
+   * its two source points were measured at, 143 mm at 773 m/s), together
+   * with shotDuctility. The lattice's frontal resistance and its rear-face
+   * plugging both follow this one stretch, and below about 0.6 the limit FALLS
+   * again (broken plate piles up in front of the shot), so the fit sits on
+   * the flat top: 0.65 -> 136 mm; 0.75 -> 126; 0.5 -> 124; 1.0 -> ~120.
+   */
+  plateDuctility: 0.65,
+  /**
+   * Bond failure stretch of a full-calibre kinetic round's core or body,
+   * relative to failMetal (caps and windscreens excluded: a cap that cannot
+   * tear away blunts the round, as it does in life). At 1.0 the hard core
+   * broke up so readily that penetration grew with speed far too slowly - the
+   * KwK 43 at 1000 m/s lost half its shot in a thick block and its limit was
+   * only 1.27x the KwK 36's at 773 m/s, against 1.43x in the firing tables.
+   * At 2.0: 8.8 cm KwK 36 ~136 mm, KwK 43 ~185, 75 mm M61 ~90 (references
+   * 143 / 205 / 92), i.e. 0.90-0.98 from 618 to 1000 m/s.
+   */
+  shotDuctility: 2.0,
   /**
    * Failure-stretch multiplier on metal armour struck by a HESH round.
    * failMetal was fitted on shot, where the lattice must break bonds to let

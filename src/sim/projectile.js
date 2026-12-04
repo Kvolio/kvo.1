@@ -342,6 +342,16 @@ export class Projectile {
   /** Nose tip in world space. */
   tip() { return [this.x, this.y]; }
 
+  /**
+   * Where a world point lies along the round, 0 at the nose tip and 1 at the
+   * base: the axis a differentially hardened shot steel is graded along
+   * (apsteel's gradient, materials/data/steels.js).
+   */
+  axialFraction(x, y) {
+    const s = (x - this.x) * Math.cos(this.ang) + (y - this.y) * Math.sin(this.ang);
+    return Math.max(0, Math.min(1, -s / Math.max(this.geom.length, 1e-6)));
+  }
+
   /** Rear-most point in world space (along the axis). */
   tail() {
     const L = this.geom.length;

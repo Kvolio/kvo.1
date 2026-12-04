@@ -185,18 +185,23 @@ export function assembleDomain3(w, { dx, plateHalf, length, originX, originY, di
       massMul: part.massMul,
       // a formed jet stretches many times its length before it particulates;
       // bulk copper's tensile failure strain does not describe that
-      failMul: slug && part === slug.part ? TUNE3.jetDuctility : pen && sub ? TUNE3.rodDuctility : 1,
+      failMul: slug && part === slug.part ? TUNE3.jetDuctility : pen && sub ? TUNE3.rodDuctility
+        : pen && part.mat.class === 'metal' && p.type.family === 'kinetic' ? (TUNE3.shotDuctility ?? 1) : 1,
       strengthMul: part.mat.class === 'metal' || part.mat.class === 'ceramic'
         ? (pen && sub ? TUNE3.rodYield : TUNE3.shotYield) : 1,
       label: part.label,
       partRef: part,
       massTarget: true,
+      // hard nose, tougher body (a graded shot steel; others ignore it)
+      gradientAxis: (x, y) => p.axialFraction(x, y),
     });
   }
 
   let group = 1;
-  // metal armour under a squash head's contact load (see TUNE3.blastDuctility)
-  const blastMul = p.cfg.type === 'hesh' ? (TUNE3.blastDuctility ?? 1) : 1;
+  // metal armour's bond failure stretch relative to TUNE3.failMetal: its own
+  // calibration (TUNE3.plateDuctility), or under a squash head's contact load
+  // TUNE3.blastDuctility
+  const plateMul = p.cfg.type === 'hesh' ? (TUNE3.blastDuctility ?? 1) : (TUNE3.plateDuctility ?? 1);
   w.scene.activeLayers().forEach((L, idx) => {
     if (L.passed) return;        // perforated in flight (World.passThinPlate)
     const prevBonded = L.bonded && idx > 0;
@@ -206,7 +211,7 @@ export function assembleDomain3(w, { dx, plateHalf, length, originX, originY, di
       role: ROLE.ARMOUR, layerIdx: idx, label: L.label || L.mat.name,
       limit: dom.plateHalf,
       gradientAxis: (x, y) => L.depthAt(x, y) / L.thickness,
-      failMul: L.mat.class === 'metal' ? blastMul : 1,
+      failMul: L.mat.class === 'metal' ? plateMul : 1,
     });
   });
   return dom;
@@ -282,6 +287,6 @@ export function buildDomain3(w, hits) {
   plan.width = 2 * plateHalf;
   dom.build();
   dom.applyLateralBC((x, y) => !!w.scene.isSolid(x, y), dom.plateHalf);
-  const solver = new PDSolver3(dom, { safety: w.settings.safety3 ?? 0.45 });
+  const solver = new PDSolver3(dom, { safety: w.settings.safety3 ?? 0.45, dampQuad: TUNE3.dampQuad, dampLin: TUNE3.dampLin });
   return { dom, solver, plan, dx, length };
 }

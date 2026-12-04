@@ -77,7 +77,12 @@ export class PDSolver3 {
     this.bse = new Float32Array(d.nb);
     this.ber = new Float32Array(d.nb);      // current length and unit vector, per bond
     this.bex = new Float32Array(d.nb); this.bey = new Float32Array(d.nb); this.bez = new Float32Array(d.nb);
-    this.energy = { plastic: 0, fracture: 0, damping: 0, contact: 0, iso: 0 };
+    // boundary: kinetic energy the absorbing and clamped rows take out of the
+    // window (the plate beyond it); exported: the kinetic energy of nodes
+    // retired from the lattice (debris handed to the fragment transport,
+    // slow pieces put to rest). Neither is lost by the scheme, so both belong
+    // on the books, not in the closure error.
+    this.energy = { plastic: 0, fracture: 0, damping: 0, contact: 0, iso: 0, boundary: 0, exported: 0 };
     this.E0 = null;
     this.brokenThisStep = 0;
     this.totalBroken = 0;
@@ -161,15 +166,24 @@ export class PDSolver3 {
 
   applyConstraints(dt) {
     const d = this.d, n = d.n;
-    const vx = d.vx, vy = d.vy, vz = d.vz, flags = d.flags, alive = d.alive, bcRate = d.bcRate;
+    const vx = d.vx, vy = d.vy, vz = d.vz, flags = d.flags, alive = d.alive, bcRate = d.bcRate, mass = d.mass;
+    let eB = 0, eX = 0;
     for (let i = 0; i < n; i++) {
-      if (!alive[i]) { vx[i] = 0; vy[i] = 0; vz[i] = 0; continue; }
+      if (!alive[i]) {
+        const q = vx[i] * vx[i] + vy[i] * vy[i] + vz[i] * vz[i];
+        if (q > 0) { eX += 0.5 * mass[i] * q; vx[i] = 0; vy[i] = 0; vz[i] = 0; }
+        continue;
+      }
       const fl = flags[i];
       if (!(fl & 6)) continue;
-      if (fl & 4) { vx[i] = 0; vy[i] = 0; vz[i] = 0; continue; }
+      const q = vx[i] * vx[i] + vy[i] * vy[i] + vz[i] * vz[i];
+      if (fl & 4) { eB += 0.5 * mass[i] * q; vx[i] = 0; vy[i] = 0; vz[i] = 0; continue; }
       const k = 1 / (1 + bcRate[i] * dt);
+      eB += 0.5 * mass[i] * q * (1 - k * k);
       vx[i] *= k; vy[i] *= k; vz[i] *= k;
     }
+    this.energy.boundary += eB;
+    this.energy.exported += eX;
   }
 
   updateFlowFactors() {
@@ -475,17 +489,25 @@ export class PDSolver3 {
     return U + this.energy.iso;
   }
 
+  /**
+   * Closure of the energy budget, in whole-round figures (the lattice holds
+   * half the round; every term is doubled back, the drift is a ratio).
+   *   drift = (KE + U + dissipated + absorbed at the window's edge
+   *            + carried off by retired nodes) / E0 - 1
+   */
   energyAudit() {
+    const S = this.d.sym || 1, e = this.energy;
     const ke = this.kinetic();
     const U = this.strainEnergy();
     if (this.E0 === null || this.E0 <= 0) this.E0 = ke + U;
-    const diss = this.energy.plastic + this.energy.fracture + this.energy.damping;
+    const diss = e.plastic + e.fracture + e.damping + e.boundary + e.exported;
     const total = ke + U + diss;
     return {
-      E0: this.E0, kinetic: ke, strain: U,
-      plastic: this.energy.plastic, fracture: this.energy.fracture,
-      damping: this.energy.damping, contactWork: this.energy.contact,
-      total, drift: this.E0 > 0 ? total / this.E0 - 1 : 0,
+      E0: this.E0 * S, kinetic: ke * S, strain: U * S,
+      plastic: e.plastic * S, fracture: e.fracture * S,
+      damping: e.damping * S, contactWork: e.contact * S,
+      boundary: e.boundary * S, exported: e.exported * S,
+      total: total * S, drift: this.E0 > 0 ? total / this.E0 - 1 : 0,
     };
   }
 }

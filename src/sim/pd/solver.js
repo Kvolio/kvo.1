@@ -161,7 +161,10 @@ export class PDSolver {
     this.isoAcc = new Float64Array(domain.n);
     this.bstretch = new Float32Array(domain.nb);
     this.bse = new Float32Array(domain.nb);
-    this.energy = { plastic: 0, fracture: 0, damping: 0, contact: 0, iso: 0 };
+    // boundary: kinetic energy the absorbing and clamped rows take out of the
+    // window; exported: kinetic energy of nodes retired from the lattice
+    // (debris handed to the fragment transport, slow pieces put to rest)
+    this.energy = { plastic: 0, fracture: 0, damping: 0, contact: 0, iso: 0, boundary: 0, exported: 0 };
     // Energy audit. An explicit scheme with penalty contact and rate-dependent
     // plasticity is not exactly conservative; rather than hide that, the drift
     // is measured every step and reported in the diagnostics panel.
@@ -254,15 +257,23 @@ export class PDSolver {
 
   applyConstraints(dt) {
     const d = this.d, n = d.n;
+    let eB = 0, eX = 0;
     for (let i = 0; i < n; i++) {
-      if (!d.alive[i]) { d.vx[i] = 0; d.vy[i] = 0; continue; }
+      const q = d.vx[i] * d.vx[i] + d.vy[i] * d.vy[i];
+      if (!d.alive[i]) {
+        if (q > 0) { eX += 0.5 * d.mass[i] * q; d.vx[i] = 0; d.vy[i] = 0; }
+        continue;
+      }
       const fl = d.flags[i];
-      if (fl & 4) { d.vx[i] = 0; d.vy[i] = 0; continue; }
+      if (fl & 4) { eB += 0.5 * d.mass[i] * q; d.vx[i] = 0; d.vy[i] = 0; continue; }
       if (fl & 2) {
         const k = 1 / (1 + d.bcRate[i] * dt);
+        eB += 0.5 * d.mass[i] * q * (1 - k * k);
         d.vx[i] *= k; d.vy[i] *= k;
       }
     }
+    this.energy.boundary += eB;
+    this.energy.exported += eX;
   }
 
   /** Johnson-Cook multiplier per particle, refreshed every few steps. */
@@ -637,21 +648,25 @@ export class PDSolver {
 
   /**
    * Closure of the energy budget.
-   *   drift = (KE + U + dissipated) / E0 - 1
-   * A positive drift is numerical energy creation, a negative one is energy
-   * lost to the absorbing boundary (which is deliberate) plus scheme damping.
-   * Shown in the UI so a run that has gone numerically bad is obvious.
+   *   drift = (KE + U + dissipated + absorbed at the window's edge
+   *            + carried off by retired nodes) / E0 - 1
+   * The edge and the retired nodes used to be left off the books, so energy
+   * that had simply left the window read as a loss. What remains is the
+   * scheme's own error. Shown in the UI so a run that has gone numerically
+   * bad is obvious.
    */
   energyAudit() {
     const ke = this.kinetic();
     const U = this.strainEnergy();
     if (this.E0 === null || this.E0 <= 0) this.E0 = ke + U;
-    const diss = this.energy.plastic + this.energy.fracture + this.energy.damping;
+    const e = this.energy;
+    const diss = e.plastic + e.fracture + e.damping + e.boundary + e.exported;
     const total = ke + U + diss;
     return {
       E0: this.E0, kinetic: ke, strain: U,
-      plastic: this.energy.plastic, fracture: this.energy.fracture,
-      damping: this.energy.damping, contactWork: this.energy.contact,
+      plastic: e.plastic, fracture: e.fracture,
+      damping: e.damping, contactWork: e.contact,
+      boundary: e.boundary, exported: e.exported,
       total, drift: this.E0 > 0 ? total / this.E0 - 1 : 0,
     };
   }

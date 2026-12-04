@@ -55,6 +55,40 @@ import { flowStress } from '../materials/derive.js';
  */
 const THIN_PLATE = 0.15;
 
+/**
+ * Which of the slice's per-class plate-strength calibrations (TUNE.classPlate)
+ * a round falls in. A plane-strain section misrepresents the flow round a
+ * nose differently for each shape - a wedge parts the slice where a cone has
+ * to push material round itself, a blunt cap shears a strip held along two
+ * edges, a slender core carries a slab of plate ahead of it - so one plate
+ * strength cannot serve them all.
+ */
+export function sliceClass(p) {
+  const t = p.cfg.type;
+  // battleship and cruiser shells: an order of magnitude more calibre and
+  // plate than the tank rounds the other classes are fitted on
+  if ((p.cfg.caliber ?? 0) >= 0.2 && ['aphe', 'apc', 'apcbc', 'sapc', 'ap'].includes(t)) return 'naval';
+  if (t === 'ap') return 'pointed';
+  if (t === 'apbc') return 'blunt';
+  // an uncapped APHE round is a pointed SHELL (thin walls round a charge),
+  // not solid shot
+  if (t === 'aphe') return (p.cfg.capFrac ?? p.type.defaults.capFrac ?? 0) > 0 ? 'capped' : 'pointedShell';
+  if (t === 'apc' || t === 'apcbc' || t === 'sapc') return 'capped';
+  if (t === 'apcr') return 'apcr';
+  if (t === 'apds' || t === 'apheds') {
+    // a tungsten-alloy or uranium core is a short rod and erodes like one;
+    // a carbide core is a hard slug
+    const core = p.parts?.find((q) => q.role === 1);
+    return core && core.mat.class === 'metal' && t === 'apds' ? 'rod' : 'apds';
+  }
+  if (t === 'apfsds') return 'rod';
+  return null;
+}
+function slicePlateFactor(p) {
+  const c = sliceClass(p);
+  return c ? (TUNE.classPlate?.[c] ?? 1) : 1;
+}
+
 /** Out-of-plane participation of a layer sloped `slopeDeg`: see TUNE.obliqueDepth. */
 export function obliquityDepth(slopeDeg) {
   const c = Math.max(0.25, Math.cos(Math.min(Math.abs(slopeDeg), 75) * Math.PI / 180));
@@ -523,6 +557,12 @@ export class World {
     this.scene.aimAt(p.x, p.y, dirx, diry);
     const built = this.is3D ? buildDomain3(this, hits) : this.buildDomain2(hits, dirx, diry);
     const { dom, plan, dx, length } = built;
+    if (!this.is3D && sliceClass(p) === 'naval') {
+      this.log.add(this.simTime, 'engine-limit',
+        'The 2-D slice does not represent battleship-calibre shells against thick plate: the slab of '
+        + 'plate ahead of the shell shears out as one plug, and penetration comes out far too high. '
+        + 'Switch to the 3-D engine for naval targets (MODEL.md 7c).', SEV.MAJOR);
+    }
 
     this.domain = dom;
     this.solver = built.solver;
@@ -712,11 +752,15 @@ export class World {
         partRef: part,
         // carry the stated mass, not whatever the lattice happens to sample
         massTarget: true,
+        // hard nose, tougher body (a graded shot steel; others ignore it)
+        gradientAxis: (x, y) => p.axialFraction(x, y),
       });
     }
 
     // --- armour layers ----------------------------------------------------
     let group = 1;
+    // the slice's plate strength for this class of round (TUNE.classPlate)
+    const classPlate = slicePlateFactor(p);
     this.scene.activeLayers().forEach((L, idx) => {
       if (L.passed) return;      // perforated in flight; nothing left to mesh
       const prevBonded = L.bonded && idx > 0;
@@ -724,7 +768,7 @@ export class World {
       dom.addSolid({
         poly: L.poly, material: L.mat, bodyId: 100 + idx, bondGroup: g,
         role: ROLE.ARMOUR, layerIdx: idx, label: L.label || L.mat.name,
-        strengthMul: obliquityStrength(L.shotSlope ?? L.slope ?? 0),
+        strengthMul: obliquityStrength(L.shotSlope ?? L.slope ?? 0) * classPlate,
         scale: obliquityDepth(L.shotSlope ?? L.slope ?? 0),
         gradientAxis: (x, y) => L.depthAt(x, y) / L.thickness,
       });
@@ -830,7 +874,14 @@ export class World {
       this.lastProgressTime = this.simTime;
     }
     const sinceProgress = this.simTime - (this.lastProgressTime ?? this.trueContactTime ?? this.simTime);
-    const stalled = this.contactSeen && sinceProgress > (this.settings.stallTime ?? 8e-5);
+    // Progress is counted in half-spacings, so the wait must scale with the
+    // spacing: a fixed 80 us asked a battleship shell, meshed 54 mm coarse, to
+    // advance 27 mm every 80 us - faster than 340 m/s - or be declared stopped.
+    // A 15-inch shell 145 mm into its plate at 410 m/s was cut off that way
+    // and turned into debris, and the naval rounds read 0.6 of de Marre. The
+    // window now waits for the penetration rate to fall below ~60 m/s.
+    const stallWindow = Math.max(this.settings.stallTime ?? 8e-5, (0.5 * d.dx) / 60);
+    const stalled = this.contactSeen && sinceProgress > stallWindow;
 
     const hardCap = this.settings.maxEventTimeHard ?? 6e-3;
     const truncated = this.contactSeen && elapsed > hardCap;

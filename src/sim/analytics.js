@@ -165,13 +165,22 @@ export function cavityResistance(Y, E) {
 /**
  * de Marre correlation for capped AP shot against homogeneous steel armour.
  *   v50 = K * T^0.7 * d^0.75 / sqrt(m)  ,  T normal to the plate
- * K is a dimensional fitting constant, not a physical property. The value used
- * here (66 000, with T and d in metres, m in kg and v in m/s) is fitted to two
- * well-documented reference points: 88 mm PzGr 39 (10.2 kg) defeating ~120 mm
- * of RHA at 800 m/s, and 76 mm M79 shot (6.3 kg) defeating ~109 mm at 792 m/s.
+ * K is a dimensional fitting constant, not a physical property (T and d in
+ * metres, m in kg, v in m/s). It is fitted to two well-documented points:
+ * 88 mm PzGr 39 (10.2 kg) defeating ~120 mm at 800 m/s, and 76 mm M79 shot
+ * (6.3 kg) defeating ~109 mm at 792 m/s.
+ *
+ * BOTH POINTS ARE 30-DEGREE FIGURES. The German table and Hunnicutt's are
+ * for plate laid back 30 degrees from vertical, and the fit used to treat
+ * them as normal impact, giving K = 66 000 and a normal-impact reference
+ * about 15 % low. Refitted with this formula's own obliquity term
+ * (T_normal = T0 cos 30) they give K = 59 700. Cross-checks at normal impact:
+ * the KwK 43's own German table (233 mm vertical, 202 mm at 30 deg at
+ * 100 m) has the same 1.15 ratio, and Bird & Livingston (2001) put the same
+ * rounds 0.94-1.12 x this value against softer (240 BHN) test plate.
  * It is exposed here, and in the UI, because it is a fit and not a law.
  */
-export const DEMARRE_K = 66000;
+export const DEMARRE_K = 59700;
 
 export function deMarreV50({ thickness, diameter, mass, obliquity = 0, K = DEMARRE_K }) {
   const T = thickness / Math.max(0.2, Math.cos(obliquity));
