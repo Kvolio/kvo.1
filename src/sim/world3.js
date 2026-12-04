@@ -54,13 +54,21 @@ const SUBCAL = new Set(['apfsds', 'apds', 'apheds']);
 
 /**
  * The shaped-charge liner as the 3-D lattice meshes it: already collapsed
- * onto the axis, as a solid rod with the liner's own mass spanning the
- * liner's axial extent. Converging a cone of nodes onto a line on a lattice
- * does not form a jet, it makes the nodes collide and scatter. The formation
- * is an imposed model either way (see World.formJet); this only changes the
- * shape it is imposed on.
+ * onto the axis, as a solid rod with the liner's own mass. Converging a cone
+ * of nodes onto a line on a lattice does not form a jet, it makes the nodes
+ * collide and scatter. The formation is an imposed model either way (see
+ * World.formJet); this only changes the shape it is imposed on.
+ *
+ * Without `dx` the rod spans the liner's axial extent (its radius sizes the
+ * mesh). With the lattice spacing `dx` it is the rod the lattice is given: the
+ * same volume drawn out to a radius of TUNE3.jetRadius spacings, ending at the
+ * liner's front. A real jet thins as it stretches; lattice nodes cannot, so a
+ * jet meshed at the fat slug's radius (four or five nodes across) stretched
+ * into a sparse cloud of the same width and penetrated about 25 % less than
+ * the slice's. Meshed as thin as the lattice resolves, it agrees with the
+ * slice at every quality setting (MODEL.md §7b).
  */
-export function heatSlug(p) {
+export function heatSlug(p, dx = 0) {
   const part = p.meshParts().find((q) => q.role === 2 && /liner/.test(q.label));
   if (!part) return null;
   // the section's upper half (y >= 0), clipped
@@ -85,10 +93,17 @@ export function heatSlug(p) {
   const vol = 2 * Math.PI * Math.abs(mom);
   const len = Math.max(x1 - x0, 1e-4);
   const r = Math.sqrt(vol / (Math.PI * len));
-  return {
-    part, r, d: 2 * r, len,
+  const slug = {
+    part, r, d: 2 * r, len, vol, front: x1,
     poly: Float64Array.from([x0, -r, x1, -r, x1, r, x0, r]),
   };
+  const k = TUNE3.jetRadius ?? 0;
+  if (dx > 0 && k > 0 && k * dx < r) {
+    const rt = k * dx, lt = vol / (Math.PI * rt * rt);
+    slug.thin = { r: rt, len: lt };
+    slug.poly = Float64Array.from([x1 - lt, -rt, x1, -rt, x1, rt, x1 - lt, rt]);
+  }
+  return slug;
 }
 
 export function meshPlan3(w) {
@@ -154,7 +169,7 @@ export function assembleDomain3(w, { dx, plateHalf, length, originX, originY, di
 
   let bodyId = 1;
   const heatLinerOnly = p.cfg.type === 'heat';
-  const slug = heatLinerOnly ? heatSlug(p) : null;
+  const slug = heatLinerOnly ? heatSlug(p, dx) : null;
   const sub = SUBCAL.has(p.cfg.type);
   for (const part of p.meshParts()) {
     if (heatLinerOnly && (part.role !== 2 || !/liner/.test(part.label))) continue;
@@ -180,7 +195,10 @@ export function assembleDomain3(w, { dx, plateHalf, length, originX, originY, di
   }
 
   let group = 1;
+  // metal armour under a blast round's load (see TUNE3.blastDuctility)
+  const blastMul = w.isBlast() ? (TUNE3.blastDuctility ?? 1) : 1;
   w.scene.activeLayers().forEach((L, idx) => {
+    if (L.passed) return;        // perforated in flight (World.passThinPlate)
     const prevBonded = L.bonded && idx > 0;
     const g = prevBonded ? group : ++group;
     dom.addSolid({
@@ -188,6 +206,7 @@ export function assembleDomain3(w, { dx, plateHalf, length, originX, originY, di
       role: ROLE.ARMOUR, layerIdx: idx, label: L.label || L.mat.name,
       limit: dom.plateHalf,
       gradientAxis: (x, y) => L.depthAt(x, y) / L.thickness,
+      failMul: L.mat.class === 'metal' ? blastMul : 1,
     });
   });
   return dom;
@@ -202,7 +221,13 @@ export function buildDomain3(w, hits) {
   const plan = meshPlan3(w);
   const [dirx, diry] = normalize(p.vx, p.vy);
 
-  const back = p.geom.length + 6 * plan.dx0;
+  let back = p.geom.length + 6 * plan.dx0;
+  // the thinned jet reaches back past the round (at the finest spacing the
+  // search below can choose, it is longest)
+  if (p.cfg.type === 'heat') {
+    const sl = heatSlug(p, plan.dx0 * 0.6);
+    if (sl && sl.thin) back = Math.max(back, sl.thin.len + p.geom.length + 6 * plan.dx0);
+  }
   const deepest = Math.max(
     hits[hits.length - 1].tExit,
     ...w.scene.modules.map((m) => Math.hypot(m.x - p.x, m.y - p.y) + Math.max(m.w, m.h)),
@@ -218,7 +243,7 @@ export function buildDomain3(w, hits) {
   // to one at which the lattice represents the rod's cross-section properly.
   const layers = w.scene.activeLayers();
   let thinnest = Infinity;
-  for (const L of layers) if (L.thickness < thinnest) thinnest = L.thickness;
+  for (const L of layers) if (!L.passed && L.thickness < thinnest) thinnest = L.thickness;
   const dxFloor = plan.dx0 * 0.6;
   let dxCeil = plan.snap ? plan.refD / 3.91 : plan.refD / 5;
   // a plate needs at least a node or two through it to exist at all

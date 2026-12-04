@@ -478,6 +478,20 @@ export class Renderer3 {
       const cap = [base[0] * 0.92, base[1] * 0.92, base[2] * 0.92, 255];
       const Z = Math.min(Math.max((L.height || 1) * 0.5, 0.25), 0.9);
       const poly = Array.from(L.poly);
+      if (L.passed && L.hole) {
+        // perforated in flight, never meshed: the plate either side of the
+        // hole, and the strip through it only beyond the hole's radius
+        const h = L.hole, [tx, ty] = L.tangent, c = tx * h.x + ty * h.y;
+        const above = clipHalf(poly, -tx, -ty, -(c + h.half));
+        const below = clipHalf(poly, tx, ty, c - h.half);
+        const band = clipHalf(clipHalf(poly, tx, ty, c + h.half), -tx, -ty, -(c - h.half));
+        for (const piece of [above, below]) if (piece.length >= 6) extrude(mesh, piece, whole ? Z : 0, -Z, col, cap);
+        if (band.length >= 6 && Z > h.r) {
+          extrude(mesh, band, -h.r, -Z, col, cap);
+          if (whole) extrude(mesh, band, Z, h.r, col, cap);
+        }
+        continue;
+      }
       if (!d) {
         extrude(mesh, poly, whole ? Z : 0, -Z, col, cap);
         continue;
@@ -556,7 +570,7 @@ export class Renderer3 {
     gl.useProgram(this.pMesh);
     gl.uniform3fv(this.uMesh.uLw, Lw);
     if (this.opts.showFarField) {
-      const sig = `${world.scene.activeLayers().map((L) => `${L.id}:${L.material}:${Array.from(L.poly).map((v) => v.toFixed(4)).join(',')}`).join('|')}`
+      const sig = `${world.scene.activeLayers().map((L) => `${L.id}:${L.material}:${L.hole ? `h${L.hole.x.toFixed(4)},${L.hole.y.toFixed(4)}` : ''}:${Array.from(L.poly).map((v) => v.toFixed(4)).join(',')}`).join('|')}`
         + `#${d ? `${d.ox.toFixed(4)},${d.oy.toFixed(4)},${d.width.toFixed(4)},${d.depth || 0},${d.plateHalf || 0}` : '-'}#${this.opts.whole}`;
       this.drawMesh(this.setMesh('armour', sig, (m) => this.buildArmour(m, world)), VP);
     }

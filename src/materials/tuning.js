@@ -161,6 +161,28 @@ export const TUNE3 = {
    * particulates; the bulk tensile elongation of copper does not describe that.
    */
   jetDuctility: 3.0,
+  /**
+   * Radius, in lattice spacings, of the rod the collapsed liner is meshed as
+   * (world3.js heatSlug). Not fitted: the thinnest rod the lattice resolves
+   * with its full mass (at 0.75 the volume correction ran out of range and
+   * added 12 % to the liner). 3-D penetration of the default 100 mm round
+   * against the slice's, Low / Normal / High: 328 / 319 / 413 mm against
+   * 359 / 328 / 441 mm; at the fat slug's own radius 263 / 263 / 232 mm.
+   */
+  jetRadius: 1.0,
+  /**
+   * Failure-stretch multiplier on metal armour struck by an HE or HESH round.
+   * failMetal was fitted on shot, where the lattice must break bonds to let
+   * the penetrator through. A contact blast loads a disc a calibre or two
+   * across, and the shear band round it is one spacing wide at the spacings a
+   * phone can run: with failMetal alone the 105 mm HESH tore the whole
+   * footprint out of 120 mm RHA at Low, Normal and High, and the shell's body
+   * alone, with the explosive impulse switched off, still holed it. 2.0 gives
+   * armour the slice's ductility (TUNE.failMetal 3.0) under a blast; the
+   * plate outcomes then match the slice's at 60, 120 and 200 mm. Fitted to
+   * the slice, not to firings.
+   */
+  blastDuctility: 2.0,
   /** Share of the Y-to-UTS interval the plastic bond works at (as TUNE.hardening). */
   hardening: 0.4,
   /**

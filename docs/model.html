@@ -94,9 +94,11 @@ td{color:var(--ink2)}
 <p>energy is doubled back. A shell is a body of revolution with its real mass</p>
 <p>(no slab factors), a plug is held all round its edge, a plate bends as a</p>
 <p>plate, and none of the slice's out-of-plane corrections (§2.3, §3.6, §3.6a)</p>
-<p>apply. Only one constant is fitted: the bond failure stretch of metals,</p>
-<p><code>TUNE3.failMetal</code> = 1.5× the handbook elongation, set against de Marre on the</p>
-<p>8.8 cm PzGr. 39 (124 mm). Cost goes as dx⁻⁴, so the 3-D lattice is coarser</p>
+<p>apply. One constant is fitted against an outside reference: the bond failure</p>
+<p>stretch of metals, <code>TUNE3.failMetal</code> = 1.5× the handbook elongation, set</p>
+<p>against de Marre on the 8.8 cm PzGr. 39 (124 mm). A second,</p>
+<p><code>TUNE3.blastDuctility</code>, is fitted to the slice, not to firings (§7b). Cost</p>
+<p>goes as dx⁻⁴, so the 3-D lattice is coarser</p>
 <p>than the slice for the same node budget: 7–14 nodes across a full-calibre</p>
 <p>body, 4–6 across a long rod (<code>QUALITY3</code> in <code>sim/world3.js</code>).</p>
 <p>Chemical-energy rounds use the same loading models as the slice (§5.2, §5.3)</p>
@@ -105,8 +107,9 @@ td{color:var(--ink2)}
 <p>needs none of the slice's strip-to-disc reduction, a reactive cassette fires</p>
 <p>column by column over the plate's area, and a shaped-charge liner is meshed</p>
 <p>already collapsed onto its axis (a cone of lattice nodes converged onto a line</p>
-<p>collides and scatters instead of forming a jet). These are not separately</p>
-<p>calibrated in 3-D; see §7b.</p>
+<p>collides and scatters instead of forming a jet), as a rod one lattice spacing</p>
+<p>in radius. None of these is calibrated against firings in 3-D; see §7b for</p>
+<p>how the two engines compare.</p>
 <p><strong>2-D slice.</strong> A plane-strain section, finer and several times faster, with</p>
 <p>calibrated out-of-plane factors (§2.3–§3.6a). Its obliquity treatment was</p>
 <p>revised in December 2026 (§7b).</p>
@@ -1139,28 +1142,59 @@ v_r    = m/(m + m_plug) · √(v² - v_bl²)    (Recht &amp; Ipson 1963)</code><
 <p>are about 70–75 mm, which would put the simulation at ~1.1). No constant was</p>
 <p>changed to obtain these: the only fitted 3-D constant is still the failure</p>
 <p>stretch set on the 8.8 cm PzGr. 39.</p>
-<h3 id="chemical-energy-rounds-in-3-d-not-calibrated">Chemical-energy rounds in 3-D — not calibrated</h3>
+<h3 id="chemical-energy-rounds-in-3-d">Chemical-energy rounds in 3-D</h3>
 <p>The blast, jet and reactive-cassette models are the slice's (§5.1a–§5.3)</p>
-<p>made three-dimensional, not re-fitted, and at the spacings a phone can afford</p>
-<p>they are resolution-limited:</p>
+<p>made three-dimensional. Neither engine is calibrated against firings for</p>
+<p>these rounds; what was fixed in December 2026 is that the two engines</p>
+<p>disagreed, for reasons that were faults of the 3-D lattice, not of the loads.</p>
 <ul>
-<li><strong>HESH and HE.</strong> A blast loads a disc a calibre or two across, so the</li>
+<li><strong>HESH and HE.</strong> The 3-D lattice tore the whole loaded footprint out of</li>
 </ul>
-<p>  meshed plate is wide and the lattice coarse: 15 mm spacing, eight nodes</p>
-<p>  through a 120 mm plate, at Low. The shear band round the loaded disc is then</p>
-<p>  a lattice spacing wide and takes too little work to tear, and the 105 mm</p>
-<p>  HESH round punches a ~200 mm plug out of 120 mm RHA where a real round tears</p>
-<p>  off a scab without holing the plate. The slice errs the other way (it dishes</p>
-<p>  the same plate 49 mm and throws almost no scab). Against 60 mm both engines</p>
-<p>  breach it, and against 200 mm both only dish it. Read blast results in</p>
-<p>  either engine as qualitative.</p>
+<p>  plate the slice only dished: the 105 mm HESH holed 120 mm RHA at Low,</p>
+<p>  Normal and High. The load was not the cause. With the explosive impulse</p>
+<p>  switched off entirely, the shell's body alone still holed the plate, and</p>
+<p>  with the slice's metal ductility the same plate held. <code>TUNE3.failMetal</code></p>
+<p>  (1.5) was fitted on shot, where the lattice has to break bonds to let a</p>
+<p>  penetrator through; a blast loads a disc a calibre or two across, and the</p>
+<p>  shear band round it is one lattice spacing wide (15 mm at Low), too brittle</p>
+<p>  at that failure stretch. Metal armour struck by an HE or HESH round now has</p>
+<p>  its failure stretch doubled (<code>TUNE3.blastDuctility</code> = 2, which is the</p>
+<p>  slice's 3.0). This constant is fitted to agree with the slice, not to firings:</p>
+<p>  | 105 mm HESH vs RHA | slice (Normal) | 3-D before | 3-D now (Low / Normal / High) |</p>
+<p>  |---|---|---|---|</p>
+<p>  | 60 mm | breached | breached | breached |</p>
+<p>  | 120 mm | dished 51 mm | 90–120 mm hole | dished 42 / 34 / 37 mm |</p>
+<p>  | 200 mm | dished 22 mm | dished 10 mm | dished 12 mm (Low) |</p>
+<p>  HE against 15 mm is breached and against 50 mm dished in both engines; the</p>
+<p>  slice dishes a plate further than 3-D does (a strip bends more easily than a</p>
+<p>  disc). Neither engine throws much of a scab off thick plate: the stress</p>
+<p>  pulse is a few spacings long at these resolutions. Read blast results in</p>
+<p>  either engine as qualitative. Both engines also report an energy closure</p>
+<p>  of −20 % to −40 % on blast runs; that is the share of the blast's energy</p>
+<p>  that the books do not track (contact and boundary losses), and it is</p>
+<p>  reported, not hidden.</p>
 <ul>
-<li><strong>HEAT.</strong> With the liner meshed already collapsed (above), the default</li>
+<li><strong>HEAT.</strong> The 3-D jet penetrated about 25 % less than the slice's</li>
 </ul>
-<p>  100 mm round's jet penetrates about 230–260 mm of RHA in 3-D, the same at</p>
-<p>  High and Ultra, against about 350 mm in the slice. Both are an imposed</p>
-<p>  formation (§5.3), not a simulated collapse, and neither is calibrated</p>
-<p>  against a firing; the 3-D figure is the lower of the two.</p>
+<p>  (230–260 mm against 330–440 mm for the default 100 mm round). A real jet</p>
+<p>  thins as it stretches. Lattice nodes cannot, so a slug meshed at its own</p>
+<p>  collapsed radius (four or five nodes across) stretched into a sparse cloud</p>
+<p>  of the same width, at a fraction of the jet's density. The collapsed liner</p>
+<p>  is now meshed as a rod of the same volume, one lattice spacing in radius</p>
+<p>  (<code>TUNE3.jetRadius</code>). This is not a fitted factor: one spacing is the</p>
+<p>  thinnest rod the lattice holds at its full mass. The engines now agree at</p>
+<p>  each quality:</p>
+<p>  | default HEAT into 600 mm RHA | Low | Normal | High |</p>
+<p>  |---|---|---|---|</p>
+<p>  | slice | 359 mm | 328 mm | 441 mm |</p>
+<p>  | 3-D, fat slug (before) | 263 mm | 263 mm | 232 mm |</p>
+<p>  | 3-D, thin rod (now) | 328 mm | 319 mm | 413 mm |</p>
+<p>  Both engines go deeper at High, because the lattice jet is thinner there.</p>
+<p>  Neither is converged with resolution, and both are an imposed formation</p>
+<p>  (§5.3), not a simulated collapse. A 2-D jet stopped in the block was also</p>
+<p>  being headlined "Rebound — the shot was stopped and thrown back", because</p>
+<p>  spent jet coming back out of the crater looked like a bouncing shot. A</p>
+<p>  formed jet is no longer classed as a rebound or ricochet.</p>
 <ul>
 <li><strong>ERA</strong> fires column by column over the cassette's area, as in the slice;</li>
 </ul>
@@ -1229,6 +1263,29 @@ v_r    = m/(m + m_plug) · √(v² - v_bl²)    (Recht &amp; Ipson 1963)</code><
 <p>glacis does; the outward-inclined battleship belts (Iowa, Yamato, Hood and the</p>
 <p>cruisers) have negative slopes, top outboard. Scenario files saved earlier</p>
 <p>load mirrored, with the same result for a level shot.</p>
+<h3 id="plates-too-thin-for-the-lattice">Plates too thin for the lattice</h3>
+<p>The lattice spacing is set by the round: a 16-inch shell is meshed several</p>
+<p>centimetres coarse, so a 38 mm deck or outer hull in front of the main armour</p>
+<p>would be one row of nodes — not a plate at all. A plate is treated as</p>
+<p><em>sub-resolution</em> when its normal thickness is under two lattice spacings (the</p>
+<p>spacing the engine can afford for that round within its node budget) and</p>
+<p>under 0.15 of the round's diameter, and it stands in front of thicker armour</p>
+<p>(not a reactive cassette, not part of a bonded laminate). It is then not</p>
+<p>meshed. When the round reaches it in flight, its passage is computed with the</p>
+<p>plugging model the fragment transport already uses (`fragments.js</p>
+<p>perforate`): the work to shear out a plug of the round's diameter through the</p>
+<p>plate's line of sight, then the momentum shared with the plug. The plug flies</p>
+<p>on as debris, the plate is drawn with its hole in both views, and the</p>
+<p>continuum resolves the armour behind. A plate this thick relative to the</p>
+<p>shell also strips its caps — the windscreen from about 0.03 calibre along the</p>
+<p>line of sight, the penetrating cap from about 0.08 — which is how a</p>
+<p>"decapping" outer hull such as the Iowa's was meant to work. Example: the</p>
+<p>Yamato's 46 cm shell through the Iowa's 38 mm outer hull loses ~27 m/s,</p>
+<p>punches out a 50 kg plug and loses its cap before reaching the belt.</p>
+<p>What this does not capture: the yaw a thin plate induces, and any thin plate</p>
+<p><em>behind</em> the main armour (it is inside the simulated region and is meshed,</p>
+<p>under-resolved). Single thin plates with nothing thicker behind (a destroyer's</p>
+<p>side) are still meshed, coarsely, so that the shot is simulated at all.</p>
 <h3 id="naval-targets-and-fuzes">Naval targets and fuzes</h3>
 <p>Battleship and cruiser belts, turret faces and decks are in their own preset</p>
 <p>groups, with the historical armour grades (Krupp cemented / Class A, Vickers</p>
@@ -1241,7 +1298,8 @@ v_r    = m/(m + m_plug) · √(v² - v_bl²)    (Recht &amp; Ipson 1963)</code><
 <p>metres beyond the plate — instead of a simulated burst. Plates hundreds of</p>
 <p>millimetres thick are meshed at the same node budget as tank armour, so they</p>
 <p>are resolved about as finely in calibres; the lattice does not know that very</p>
-<p>thick plates of the period were of lower quality than thin ones.</p>
+<p>thick plates of the period were of lower quality than thin ones. Thin plating</p>
+<p>in front of the armour is handled as described above.</p>
 <h2 id="7a-accuracy-against-independent-references-audit-november-2026">7a. Accuracy against independent references (audit, November 2026)</h2>
 <p>Every number below is a <strong>bisected ballistic limit</strong> at normal incidence,</p>
 <p>quality <code>low</code> — the thickest RHA plate the round perforates — set beside an</p>

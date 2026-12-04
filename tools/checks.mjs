@@ -1082,5 +1082,60 @@ console.log('\n== presets: components are clear of the armour ==');
   check(mism.length === 0, `every round's name matches its simulated calibre${mism.length ? ': ' + mism.join(', ') : ''}`);
 }
 
+
+console.log('\n== plates too thin for the lattice ==');
+{
+  // The Iowa's 38 mm outer hull in front of its belt, under a 46 cm shell:
+  // passed in flight by the plugging model, caps stripped, belt simulated.
+  for (const engine of ['2d', '3d']) {
+    const pr = PRESETS['iowa-belt'];
+    const w = new World();
+    w.settings.deterministic = true; w.settings.quality = 'low'; w.settings.recordFrames = false;
+    w.setEngine(engine);
+    w.setScene(Scene.fromJSON(pr.scene));
+    w.setProjectile(makeProjectileConfig(pr.projectile.type, pr.projectile));
+    w.fire();
+    let f = 0;
+    while (w.state !== 'done' && f < 60000) { w.update(1 / 60); f++; }
+    const hull = w.scene.activeLayers()[0];
+    const tp = (w.stats.thinPlates || [])[0];
+    check(hull.passed && hull.hole && tp && tp.v1 < tp.v0 && tp.v1 > 0.9 * tp.v0,
+      `${engine}: outer hull passed in flight, ${tp ? `${tp.v0.toFixed(0)} -> ${tp.v1.toFixed(0)} m/s, ${tp.plugMass.toFixed(0)} kg plug` : 'not passed'}`);
+    check(tp && tp.caps.includes('penetrating cap'), `${engine}: a 0.08-calibre plate strips the penetrating cap`);
+    let hullNodes = 0;
+    for (let i = 0; i < w.domain.n; i++) if (w.domain.layer[i] === 0 && w.domain.role[i] === ROLE.ARMOUR) hullNodes++;
+    check(hullNodes === 0 && w.stats.armourDefeated > 0, `${engine}: the hull is not meshed and the belt is simulated (${w.verdict().headline})`);
+  }
+  // a plate the lattice CAN resolve is still meshed: the 10 mm screen of the
+  // spaced array in the slice
+  const sp = PRESETS['spaced-array'];
+  const w2 = new World(); w2.settings.quality = 'low'; w2.setEngine('2d');
+  w2.setScene(Scene.fromJSON(sp.scene)); w2.setProjectile(makeProjectileConfig(sp.projectile.type, sp.projectile));
+  const hits = w2.scene.raycast(w2.projectile.x, w2.projectile.y, 1, 0, 60);
+  check(!w2.passThinPlate(hits), 'a 10 mm screen the 2-D lattice resolves is meshed, not passed');
+}
+
+console.log('\n== chemical-energy rounds: the two engines agree ==');
+{
+  // HESH: the 105 mm round dishes 120 mm RHA in the slice; the 3-D lattice
+  // used to tear the whole footprint out of it (TUNE3.blastDuctility)
+  const plate = (mm) => [{ material: 'rha', thickness: mm / 1000, height: 2.0 }];
+  const h3 = run({ type: 'hesh', layers: plate(120), engine: '3d', maxFrames: 60000 });
+  check(!h3.verdict.perforated && !(h3.verdict.blast && h3.verdict.blast.breached),
+    `3-D: 105 mm HESH does not breach 120 mm RHA (${h3.verdict.headline})`);
+  const h3t = run({ type: 'hesh', layers: plate(60), engine: '3d', maxFrames: 60000 });
+  check(!!(h3t.verdict.blast && h3t.verdict.blast.breached), `3-D: and does breach 60 mm (${h3t.verdict.headline})`);
+  // HEAT: the default 100 mm round against a block it cannot get through; the
+  // 3-D jet, meshed as thin as the lattice resolves, now penetrates as far as
+  // the slice's (it was ~25 % short)
+  const j2 = run({ type: 'heat', layers: plate(600), engine: '2d', maxFrames: 60000 });
+  const j3 = run({ type: 'heat', layers: plate(600), engine: '3d', maxFrames: 60000 });
+  const p2 = j2.stats.armourDefeated * 1000, p3 = j3.stats.armourDefeated * 1000;
+  check(p3 / p2 > 0.8 && p3 / p2 < 1.25, `HEAT into 600 mm: 3-D ${p3.toFixed(0)} mm, slice ${p2.toFixed(0)} mm (ratio ${(p3 / p2).toFixed(2)})`);
+  // what comes back out of a jet's crater is not the round rebounding
+  check(!j2.verdict.rebound && !j2.verdict.ricochet && /Partial penetration/.test(j2.verdict.headline),
+    `a stopped jet is a partial penetration, not a rebound (${j2.verdict.headline})`);
+}
+
 console.log(`\n${failures === 0 ? 'all checks passed' : `${failures} CHECK(S) FAILED`}\n`);
 process.exit(failures === 0 ? 0 : 1);

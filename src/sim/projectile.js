@@ -227,6 +227,7 @@ export class Projectile {
     this.fuzeTimer = 0;
     this.detonated = false;
     this.residual = null;
+    for (const q of this.parts) q.stripped = false;
     this.activeParts = this.parts.map((p) => p.label);
   }
 
@@ -297,9 +298,34 @@ export class Projectile {
     return petals;
   }
 
-  /** Parts that should be meshed right now (sabot excluded once discarded). */
+  /** Parts that should be meshed right now (sabot excluded once discarded, caps once stripped). */
   meshParts() {
-    return this.parts.filter((p) => !(p.sabot && !this.sabotAttached));
+    return this.parts.filter((p) => !(p.sabot && !this.sabotAttached) && !p.stripped);
+  }
+
+  /**
+   * Knock caps off: `level` 1 strips the ballistic cap (windscreen), 2 also
+   * the penetrating cap. Returns the pieces as fragment seeds.
+   */
+  stripCaps(level) {
+    const out = [];
+    for (const q of this.parts) {
+      if (q.stripped || q.sabot) continue;
+      const isWs = /ballistic cap/.test(q.label), isCap = /penetrating cap/.test(q.label);
+      if (!(isWs || (isCap && level >= 2))) continue;
+      q.stripped = true;
+      this.mass -= q.mass;
+      const a = this.ang;
+      out.push({
+        x: this.x + Math.cos(a) * q.cx - Math.sin(a) * q.cy,
+        y: this.y + Math.sin(a) * q.cx + Math.cos(a) * q.cy,
+        vx: this.vx * 0.85, vy: this.vy * 0.85 + this.speed * 0.06,
+        mass: q.mass, size: this.geom.refDiameter * 0.5,
+        label: q.label, kind: 'spall', matKey: q.material, source: 'projectile',
+      });
+    }
+    this.activeParts = this.parts.filter((p) => !p.stripped && !(p.sabot && !this.sabotAttached)).map((p) => p.label);
+    return out;
   }
 
   /** Local -> world transform of a polygon. */

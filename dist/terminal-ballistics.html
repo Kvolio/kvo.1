@@ -505,6 +505,28 @@ const TUNE3 = {
    * particulates; the bulk tensile elongation of copper does not describe that.
    */
   jetDuctility: 3.0,
+  /**
+   * Radius, in lattice spacings, of the rod the collapsed liner is meshed as
+   * (world3.js heatSlug). Not fitted: the thinnest rod the lattice resolves
+   * with its full mass (at 0.75 the volume correction ran out of range and
+   * added 12 % to the liner). 3-D penetration of the default 100 mm round
+   * against the slice's, Low / Normal / High: 328 / 319 / 413 mm against
+   * 359 / 328 / 441 mm; at the fat slug's own radius 263 / 263 / 232 mm.
+   */
+  jetRadius: 1.0,
+  /**
+   * Failure-stretch multiplier on metal armour struck by an HE or HESH round.
+   * failMetal was fitted on shot, where the lattice must break bonds to let
+   * the penetrator through. A contact blast loads a disc a calibre or two
+   * across, and the shear band round it is one spacing wide at the spacings a
+   * phone can run: with failMetal alone the 105 mm HESH tore the whole
+   * footprint out of 120 mm RHA at Low, Normal and High, and the shell's body
+   * alone, with the explosive impulse switched off, still holed it. 2.0 gives
+   * armour the slice's ductility (TUNE.failMetal 3.0) under a blast; the
+   * plate outcomes then match the slice's at 60, 120 and 200 mm. Fitted to
+   * the slice, not to firings.
+   */
+  blastDuctility: 2.0,
   /** Share of the Y-to-UTS interval the plastic bond works at (as TUNE.hardening). */
   hardening: 0.4,
   /**
@@ -5901,6 +5923,7 @@ class Projectile {
     this.fuzeTimer = 0;
     this.detonated = false;
     this.residual = null;
+    for (const q of this.parts) q.stripped = false;
     this.activeParts = this.parts.map((p) => p.label);
   }
 
@@ -5971,9 +5994,34 @@ class Projectile {
     return petals;
   }
 
-  /** Parts that should be meshed right now (sabot excluded once discarded). */
+  /** Parts that should be meshed right now (sabot excluded once discarded, caps once stripped). */
   meshParts() {
-    return this.parts.filter((p) => !(p.sabot && !this.sabotAttached));
+    return this.parts.filter((p) => !(p.sabot && !this.sabotAttached) && !p.stripped);
+  }
+
+  /**
+   * Knock caps off: `level` 1 strips the ballistic cap (windscreen), 2 also
+   * the penetrating cap. Returns the pieces as fragment seeds.
+   */
+  stripCaps(level) {
+    const out = [];
+    for (const q of this.parts) {
+      if (q.stripped || q.sabot) continue;
+      const isWs = /ballistic cap/.test(q.label), isCap = /penetrating cap/.test(q.label);
+      if (!(isWs || (isCap && level >= 2))) continue;
+      q.stripped = true;
+      this.mass -= q.mass;
+      const a = this.ang;
+      out.push({
+        x: this.x + Math.cos(a) * q.cx - Math.sin(a) * q.cy,
+        y: this.y + Math.sin(a) * q.cx + Math.cos(a) * q.cy,
+        vx: this.vx * 0.85, vy: this.vy * 0.85 + this.speed * 0.06,
+        mass: q.mass, size: this.geom.refDiameter * 0.5,
+        label: q.label, kind: 'spall', matKey: q.material, source: 'projectile',
+      });
+    }
+    this.activeParts = this.parts.filter((p) => !p.stripped && !(p.sabot && !this.sabotAttached)).map((p) => p.label);
+    return out;
   }
 
   /** Local -> world transform of a polygon. */
@@ -6097,13 +6145,21 @@ const SUBCAL = new Set(['apfsds', 'apds', 'apheds']);
 
 /**
  * The shaped-charge liner as the 3-D lattice meshes it: already collapsed
- * onto the axis, as a solid rod with the liner's own mass spanning the
- * liner's axial extent. Converging a cone of nodes onto a line on a lattice
- * does not form a jet, it makes the nodes collide and scatter. The formation
- * is an imposed model either way (see World.formJet); this only changes the
- * shape it is imposed on.
+ * onto the axis, as a solid rod with the liner's own mass. Converging a cone
+ * of nodes onto a line on a lattice does not form a jet, it makes the nodes
+ * collide and scatter. The formation is an imposed model either way (see
+ * World.formJet); this only changes the shape it is imposed on.
+ *
+ * Without `dx` the rod spans the liner's axial extent (its radius sizes the
+ * mesh). With the lattice spacing `dx` it is the rod the lattice is given: the
+ * same volume drawn out to a radius of TUNE3.jetRadius spacings, ending at the
+ * liner's front. A real jet thins as it stretches; lattice nodes cannot, so a
+ * jet meshed at the fat slug's radius (four or five nodes across) stretched
+ * into a sparse cloud of the same width and penetrated about 25 % less than
+ * the slice's. Meshed as thin as the lattice resolves, it agrees with the
+ * slice at every quality setting (MODEL.md §7b).
  */
-function heatSlug(p) {
+function heatSlug(p, dx = 0) {
   const part = p.meshParts().find((q) => q.role === 2 && /liner/.test(q.label));
   if (!part) return null;
   // the section's upper half (y >= 0), clipped
@@ -6128,10 +6184,17 @@ function heatSlug(p) {
   const vol = 2 * Math.PI * Math.abs(mom);
   const len = Math.max(x1 - x0, 1e-4);
   const r = Math.sqrt(vol / (Math.PI * len));
-  return {
-    part, r, d: 2 * r, len,
+  const slug = {
+    part, r, d: 2 * r, len, vol, front: x1,
     poly: Float64Array.from([x0, -r, x1, -r, x1, r, x0, r]),
   };
+  const k = TUNE3.jetRadius ?? 0;
+  if (dx > 0 && k > 0 && k * dx < r) {
+    const rt = k * dx, lt = vol / (Math.PI * rt * rt);
+    slug.thin = { r: rt, len: lt };
+    slug.poly = Float64Array.from([x1 - lt, -rt, x1, -rt, x1, rt, x1 - lt, rt]);
+  }
+  return slug;
 }
 
 function meshPlan3(w) {
@@ -6197,7 +6260,7 @@ function assembleDomain3(w, { dx, plateHalf, length, originX, originY, dirx, dir
 
   let bodyId = 1;
   const heatLinerOnly = p.cfg.type === 'heat';
-  const slug = heatLinerOnly ? heatSlug(p) : null;
+  const slug = heatLinerOnly ? heatSlug(p, dx) : null;
   const sub = SUBCAL.has(p.cfg.type);
   for (const part of p.meshParts()) {
     if (heatLinerOnly && (part.role !== 2 || !/liner/.test(part.label))) continue;
@@ -6223,7 +6286,10 @@ function assembleDomain3(w, { dx, plateHalf, length, originX, originY, dirx, dir
   }
 
   let group = 1;
+  // metal armour under a blast round's load (see TUNE3.blastDuctility)
+  const blastMul = w.isBlast() ? (TUNE3.blastDuctility ?? 1) : 1;
   w.scene.activeLayers().forEach((L, idx) => {
+    if (L.passed) return;        // perforated in flight (World.passThinPlate)
     const prevBonded = L.bonded && idx > 0;
     const g = prevBonded ? group : ++group;
     dom.addSolid({
@@ -6231,6 +6297,7 @@ function assembleDomain3(w, { dx, plateHalf, length, originX, originY, dirx, dir
       role: ROLE.ARMOUR, layerIdx: idx, label: L.label || L.mat.name,
       limit: dom.plateHalf,
       gradientAxis: (x, y) => L.depthAt(x, y) / L.thickness,
+      failMul: L.mat.class === 'metal' ? blastMul : 1,
     });
   });
   return dom;
@@ -6245,7 +6312,13 @@ function buildDomain3(w, hits) {
   const plan = meshPlan3(w);
   const [dirx, diry] = normalize(p.vx, p.vy);
 
-  const back = p.geom.length + 6 * plan.dx0;
+  let back = p.geom.length + 6 * plan.dx0;
+  // the thinned jet reaches back past the round (at the finest spacing the
+  // search below can choose, it is longest)
+  if (p.cfg.type === 'heat') {
+    const sl = heatSlug(p, plan.dx0 * 0.6);
+    if (sl && sl.thin) back = Math.max(back, sl.thin.len + p.geom.length + 6 * plan.dx0);
+  }
   const deepest = Math.max(
     hits[hits.length - 1].tExit,
     ...w.scene.modules.map((m) => Math.hypot(m.x - p.x, m.y - p.y) + Math.max(m.w, m.h)),
@@ -6261,7 +6334,7 @@ function buildDomain3(w, hits) {
   // to one at which the lattice represents the rod's cross-section properly.
   const layers = w.scene.activeLayers();
   let thinnest = Infinity;
-  for (const L of layers) if (L.thickness < thinnest) thinnest = L.thickness;
+  for (const L of layers) if (!L.passed && L.thickness < thinnest) thinnest = L.thickness;
   const dxFloor = plan.dx0 * 0.6;
   let dxCeil = plan.snap ? plan.refD / 3.91 : plan.refD / 5;
   // a plate needs at least a node or two through it to exist at all
@@ -6924,6 +6997,8 @@ class Scene {
 
   resetDamage() {
     for (const m of this.modules) { m.integrity = 1; m.hits.length = 0; m.state = 'ok'; m.effect = null; m.peakHit = 0; }
+    // a sub-resolution plate perforated in flight (World.passThinPlate)
+    for (const L of this.layers) { L.passed = false; L.hole = null; }
   }
 
   toJSON() {
@@ -9082,7 +9157,7 @@ const { Scene, modulePoly, moduleHalfDepth } = __req("src/sim/scene.js");
 const { partAt } = __req("src/sim/modules.js");
 const { Projectile } = __req("src/sim/projectile.js");
 const { makeProjectileConfig, PROJECTILE_TYPES } = __req("src/sim/projectileTypes.js");
-const { FragmentSystem } = __req("src/sim/fragments.js");
+const { FragmentSystem, perforate } = __req("src/sim/fragments.js");
 const { InternalDamage } = __req("src/sim/internals.js");
 const { detonate, logDetonation, contactImpulse } = __req("src/sim/explosive.js");
 const { buildCassettes, stepCassettes, logCassetteEvents } = __req("src/sim/era.js");
@@ -9093,6 +9168,14 @@ const { clamp, pointInPoly, distToPolyEdge, normalize } = __req("src/core/math.j
 const { analyticPanel } = __req("src/sim/analytics.js");
 const { TUNE } = __req("src/materials/tuning.js");
 const { flowStress } = __req("src/materials/derive.js");
+
+/**
+ * A plate thinner than two lattice spacings and than this fraction of the
+ * round's diameter, in front of thicker armour, is below what the lattice
+ * resolves for that round and is passed analytically in flight (see
+ * World.passThinPlate).
+ */
+const THIN_PLATE = 0.15;
 
 /** Out-of-plane participation of a layer sloped `slopeDeg`: see TUNE.obliqueDepth. */
 function obliquityDepth(slopeDeg) {
@@ -9352,7 +9435,7 @@ class World {
       // getting there changes.
       const pf = this.projectile;
       const [ux, uy] = normalize(pf.vx, pf.vy);
-      const hit = this.scene.raycast(pf.x, pf.y, ux, uy, 60)[0];
+      const hit = this.scene.raycast(pf.x, pf.y, ux, uy, 60).find((h) => !h.layer.passed);
       if (hit) {
         const frames = Math.max(1, this.settings.approachFrames ?? 40);
         want = Math.max(want, (hit.t / Math.max(pf.speed, 1)) / frames);
@@ -9459,9 +9542,10 @@ class World {
           SEV.NOTE);
       }
 
-      // approach test against the meshable target
+      // approach test against the meshable target (a plate already passed
+      // analytically is behind the round, hole and all)
       const [dx, dy] = normalize(p.vx, p.vy);
-      const hits = this.scene.raycast(p.x, p.y, dx, dy, 60);
+      const hits = this.scene.raycast(p.x, p.y, dx, dy, 60).filter((h) => !h.layer.passed);
       if (hits.length === 0) {
         if (p.x > this.scene.depth + 1.0 || Math.abs(p.y) > 6) {
           this.log.add(this.simTime, 'miss', 'Projectile passed the target array without contact', SEV.NOTE);
@@ -9469,6 +9553,7 @@ class World {
           return;
         }
       } else if (hits[0].t < Math.max(0.02, this.projectile.geom.penDiameter * 1.2)) {
+        if (this.passThinPlate(hits)) continue;
         this.beginImpact(hits);
         return;
       }
@@ -9652,7 +9737,7 @@ class World {
     // charge from the jet's path without the plates ever doing any work.
     // A layer needs a few nodes through it before it behaves like one.
     let thinnest = Infinity;
-    for (const L of this.scene.activeLayers()) if (L.thickness < thinnest) thinnest = L.thickness;
+    for (const L of this.scene.activeLayers()) if (!L.passed && L.thickness < thinnest) thinnest = L.thickness;
     const dxThin = isFinite(thinnest) ? thinnest / MIN_NODES_THROUGH_LAYER : Infinity;
     // the coarse bound follows the mesh reference diameter, not the nominal
     // penetrator: for a shaped charge the "penetrator" is the jet, which is far
@@ -9755,6 +9840,7 @@ class World {
     // --- armour layers ----------------------------------------------------
     let group = 1;
     this.scene.activeLayers().forEach((L, idx) => {
+      if (L.passed) return;      // perforated in flight; nothing left to mesh
       const prevBonded = L.bonded && idx > 0;
       const g = prevBonded ? group : ++group;
       dom.addSolid({
@@ -10162,7 +10248,8 @@ class World {
           armourFace: (i) => {
             if (d.layer[i] !== li) return 0;
             const across = (d.px[i] - cx) * tx + (d.py[i] - cy) * ty;
-            if ((d3 ? Math.hypot(across, d.pz[i]) : Math.abs(across)) > footR) return 0;
+            const rr = d3 ? Math.hypot(across, d.pz[i]) : Math.abs(across);
+            if (rr > footR) return 0;
             const z = Ls.depthAt(d.px[i], d.py[i]);
             if (flyer) return 1;
             return z < depth ? 1 - Math.max(z, 0) / depth : 0;
@@ -10243,6 +10330,99 @@ class World {
       `Shaped-charge liner collapsed — imposed jet gradient ${tail.toFixed(0)}-${tip.toFixed(0)} m/s over ${(span * 1000).toFixed(0)} mm`,
       SEV.MAJOR);
     return true;
+  }
+
+  /**
+   * PLATES TOO THIN FOR THE LATTICE
+   * The lattice spacing is set by the round, so a battleship shell is meshed a
+   * few centimetres coarse and a 38 mm deck or outer hull in front of the main
+   * armour would be one row of nodes - not a plate at all. A plate under about
+   * 0.15 of the round's diameter, standing in front of thicker armour, is
+   * therefore not meshed. The round's passage through it is computed in flight
+   * with the plugging model the fragment transport uses (fragments.js
+   * perforate): the work to shear out a plug of the round's diameter through
+   * the plate's line of sight, then momentum shared with the plug. A plate
+   * that thick relative to the shell also strips its caps - the windscreen
+   * from about 0.03 calibre, the penetrating cap from about 0.08, which is
+   * how a "decapping" outer hull was meant to work. The hole is drawn and the
+   * plug and the caps fly on as debris; the continuum then resolves the main
+   * armour behind. Returns false (resolve it in the continuum after all) when
+   * the plate is not sub-resolution or the model says it would stop the round.
+   */
+  passThinPlate(hits) {
+    const p = this.projectile, h = hits[0], L = h.layer;
+    if (p.type.family !== 'kinetic') return false;
+    const d = p.geom.penDiameter;
+    const ob = h.obliquity || 0;
+    const tLos = L.thickness / Math.max(0.2, Math.cos(ob));
+    // below about two lattice spacings through its thickness a plate is not
+    // a plate; and never for a plate a sizeable fraction of the calibre
+    const dx = this.spacingEstimate();
+    // (through its NORMAL thickness: a plate one node thick is not a plate
+    // whatever angle it is struck at)
+    const thin = (Q) => Q.thickness < 2 * dx && Q.thickness < THIN_PLATE * d;
+    if (!thin(L) || L.eraPart !== undefined || L.bonded) return false;
+    const layers = this.scene.activeLayers();
+    const next = layers[layers.indexOf(L) + 1];
+    if (next && next.bonded) return false;                        // part of a laminate
+    if (!hits.slice(1).some((q) => !thin(q.layer))) return false; // nothing thicker to simulate
+    const v0 = p.speed;
+    const r = perforate({ vx: p.vx, vy: p.vy, mass: p.mass, dia: d }, tLos, L.mat);
+    if (!r.through) return false;
+    const [ux, uy] = normalize(p.vx, p.vy);
+    // where the round meets the plate, and the hole's centre on its mid-plane
+    const ex = p.x + ux * h.t, ey = p.y + uy * h.t;
+    L.passed = true;
+    // the hole's extent along the plate: wider than the round when it is oblique
+    L.hole = { x: ex + ux * tLos * 0.5, y: ey + uy * tLos * 0.5, r: 0.55 * d,
+      half: (0.55 * d) / Math.max(0.25, Math.cos(ob)), ux, uy };
+    const k = r.vr / Math.max(v0, 1e-9);
+    p.vx *= k; p.vy *= k;
+    // the plug flies on ahead of the round
+    if (r.plugMass > 0) {
+      this.fragments.add({
+        x: ex + ux * (tLos + 0.02), y: ey + uy * (tLos + 0.02), vx: ux * r.vr * 1.04, vy: uy * r.vr * 1.04,
+        mass: r.plugMass, size: d, dia: d, kind: 'spall', matKey: L.material, source: 'armour',
+        label: 'plug', bornAt: this.simTime,
+      });
+    }
+    // caps
+    const ratio = tLos / d;
+    const level = ratio >= 0.08 ? 2 : ratio >= 0.03 ? 1 : 0;
+    const caps = level ? p.stripCaps(level) : [];
+    // the caps come off at the plate and go on through the hole with the plug
+    for (const q of caps) {
+      this.fragments.add({ ...q, x: ex + ux * (tLos + 0.05), y: ey + uy * (tLos + 0.05), bornAt: this.simTime });
+    }
+    const st = this.stats;
+    (st.thinPlates || (st.thinPlates = [])).push({
+      label: L.label || L.mat.name, thickness: L.thickness, los: tLos, v0, v1: r.vr,
+      plugMass: r.plugMass, caps: caps.map((q) => q.label),
+    });
+    this.log.add(this.simTime, 'thin-plate',
+      `${L.label || L.mat.name}: ${(L.thickness * 1000).toFixed(0)} mm (${(ratio).toFixed(2)} calibre along the line of sight) is `
+      + `thinner than the lattice can resolve for this round, so its effect is computed in flight with the plugging model: `
+      + `${v0.toFixed(0)} -> ${r.vr.toFixed(0)} m/s, ${r.plugMass.toFixed(1)} kg plug punched out`
+      + `${caps.length ? `; ${caps.map((q) => q.label).join(' and ')} stripped` : ''}.`, SEV.MAJOR);
+    return true;
+  }
+
+  /**
+   * The finest lattice spacing the engine can afford for this round: the
+   * round itself has to fit in a good part of the node budget, and the 3-D
+   * engine never refines below 0.6 of its nominal spacing (world3.js). Used
+   * only to decide whether a plate is too thin to mesh.
+   */
+  spacingEstimate() {
+    const p = this.projectile;
+    const d = p.geom.penDiameter, L = p.geom.length;
+    if (this.is3D) {
+      const q3 = QUALITY3[this.settings.quality3 || this.settings.quality] || QUALITY3.normal;
+      const vHalf = (Math.PI / 8) * d * d * L;
+      return Math.max(0.6 * d / q3.across, Math.cbrt(vHalf / (0.35 * q3.budget)));
+    }
+    const q = QUALITY[this.settings.quality] || QUALITY.normal;
+    return Math.min(0.030, Math.max(0.28 * d / q.across, Math.sqrt((d * L) / (0.4 * q.budget))));
   }
 
   /** Fast peridynamic material striking an internal component. */
@@ -10472,6 +10652,8 @@ class World {
     const layers = this.scene.activeLayers();
     const first = layers[0];
     if (!first) return;
+    // the face the continuum struck: a plate passed in flight is behind it
+    const struck = layers.find((L) => !L.passed) || first;
 
     // DEPTH FRAMES
     // Two different measures get confused very easily, so they are kept
@@ -10485,7 +10667,7 @@ class World {
     // Comparing a normal depth against an LOS thickness under-reports
     // perforation by exactly that factor, and pins the back-face bulge test at
     // a threshold the plate can never reach.
-    const n0 = first.normal;
+    const n0 = struck.normal;
     const fx = first.frontX;
     const last = layers[layers.length - 1];
     const nL = last.normal, fxL = last.frontX;
@@ -10775,13 +10957,18 @@ class World {
         `${st.residualVelocity.toFixed(0)} m/s (${(chanKE * SYM / 1000).toFixed(0)} kJ in the channel)`,
         SEV.CRITICAL, { ...st.atPerforation });
     }
-    // ricochet: penetrator turned away and is leaving without perforating
-    if (!st.perforated && chanMass > 0 && st.residualVelocity > 80) {
+    // ricochet: penetrator turned away and is leaving without perforating.
+    // Not a formed shaped-charge jet: what comes back out of its crater is
+    // spent jet and slug after the jet has done its work, and a 2-D run
+    // headlined a 359 mm jet penetration "Rebound - the shot was stopped and
+    // thrown back".
+    const spentJet = this.projectile.cfg.type === 'heat' && this.projectile.fuzeState === 'functioned';
+    if (!st.perforated && !spentJet && chanMass > 0 && st.residualVelocity > 80) {
       const away = (chanVX / chanMass) * n0[0] + (chanVY / chanMass) * n0[1];
       // A shot thrown back off a face it met nearly square has REBOUNDED; a
       // ricochet is a glance off an angled face. Both are defeats, but calling
       // a bounce off a flat plate a ricochet misdescribes what happened.
-      const ob = Math.abs(first.shotSlope ?? first.slope ?? 0);
+      const ob = Math.abs(struck.shotSlope ?? struck.slope ?? 0);
       if (away < -30 && !st.ricochet && !st.rebound) {
         if (ob < 25) {
           st.rebound = true;
@@ -11817,6 +12004,30 @@ const apheModels = new WeakMap();
  * These are a generic game illustration, never meshed or used as fuze data.
  * The body/cap silhouette and the full filler boundary still come from p.parts.
  */
+/** Keep the part of a polygon on the side nx*x + ny*y >= off. */
+function keepSide(poly, nx, ny, off) {
+  const out = [];
+  const n = poly.length / 2;
+  for (let i = 0; i < n; i++) {
+    const x0 = poly[i * 2], y0 = poly[i * 2 + 1];
+    const j = (i + 1) % n, x1 = poly[j * 2], y1 = poly[j * 2 + 1];
+    const d0 = nx * x0 + ny * y0 - off, d1 = nx * x1 + ny * y1 - off;
+    if (d0 >= 0) out.push(x0, y0);
+    if ((d0 >= 0) !== (d1 >= 0)) { const t = d0 / (d0 - d1); out.push(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t); }
+  }
+  return out;
+}
+
+/** A plate perforated in flight, as the pieces either side of its hole. */
+function holedPieces(L) {
+  const poly = Array.from(L.poly);
+  const h = L.hole;
+  if (!h) return [poly];
+  const [tx, ty] = L.tangent;
+  const c = tx * h.x + ty * h.y;
+  return [keepSide(poly, tx, ty, c + h.half), keepSide(poly, -tx, -ty, -(c - h.half))].filter((q) => q.length >= 6);
+}
+
 /** Out-of-plane centre of a shape primitive, for drawing order. */
 function primZ(q) {
   if (q.k === 'cap') return 0.5 * (q.a[2] + q.b[2]);
@@ -12263,7 +12474,11 @@ class Renderer {
       this.corridorPath(dom, this.edgeMargin(dom), true);
       ctx.clip('evenodd');
     }
+    const passed = [];
     for (const L of world.scene.activeLayers()) {
+      // a plate perforated in flight was never meshed: drawn whole, with its
+      // hole, below - not with the simulated corridor cut out of it
+      if (L.passed) { passed.push(L); continue; }
       const lit = this.farFieldColour(L);
 
       // back face (extruded depth): the node surface's own dark copy is the
@@ -12290,6 +12505,19 @@ class Renderer {
       }
     }
     ctx.restore();
+    for (const L of passed) {
+      const lit = this.farFieldColour(L);
+      for (const piece of holedPieces(L)) {
+        if (this.opts.extrude) {
+          ctx.save(); ctx.translate(ex, ey);
+          this.polyPath(piece); ctx.fillStyle = shade(lit, 0.5); ctx.fill();
+          ctx.restore();
+        }
+        this.polyPath(piece);
+        ctx.fillStyle = rgb(lit.map((v) => Math.round(v)));
+        ctx.fill();
+      }
+    }
   }
 
   /** Width, in metres, of the clamped rows at each lateral corridor edge. */
@@ -12824,7 +13052,7 @@ function pointIn(p, x, y) {
 
 
 
-__exports.__all = {ROLE, DEG, CUTAWAY_TYPES, apheSectionDetails, Renderer};
+__exports.__all = {ROLE, DEG, keepSide, holedPieces, CUTAWAY_TYPES, apheSectionDetails, Renderer};
 Object.assign(__exports, __exports.__all);
 delete __exports.__all;
 
@@ -13311,6 +13539,20 @@ class Renderer3 {
       const cap = [base[0] * 0.92, base[1] * 0.92, base[2] * 0.92, 255];
       const Z = Math.min(Math.max((L.height || 1) * 0.5, 0.25), 0.9);
       const poly = Array.from(L.poly);
+      if (L.passed && L.hole) {
+        // perforated in flight, never meshed: the plate either side of the
+        // hole, and the strip through it only beyond the hole's radius
+        const h = L.hole, [tx, ty] = L.tangent, c = tx * h.x + ty * h.y;
+        const above = clipHalf(poly, -tx, -ty, -(c + h.half));
+        const below = clipHalf(poly, tx, ty, c - h.half);
+        const band = clipHalf(clipHalf(poly, tx, ty, c + h.half), -tx, -ty, -(c - h.half));
+        for (const piece of [above, below]) if (piece.length >= 6) extrude(mesh, piece, whole ? Z : 0, -Z, col, cap);
+        if (band.length >= 6 && Z > h.r) {
+          extrude(mesh, band, -h.r, -Z, col, cap);
+          if (whole) extrude(mesh, band, Z, h.r, col, cap);
+        }
+        continue;
+      }
       if (!d) {
         extrude(mesh, poly, whole ? Z : 0, -Z, col, cap);
         continue;
@@ -13389,7 +13631,7 @@ class Renderer3 {
     gl.useProgram(this.pMesh);
     gl.uniform3fv(this.uMesh.uLw, Lw);
     if (this.opts.showFarField) {
-      const sig = `${world.scene.activeLayers().map((L) => `${L.id}:${L.material}:${Array.from(L.poly).map((v) => v.toFixed(4)).join(',')}`).join('|')}`
+      const sig = `${world.scene.activeLayers().map((L) => `${L.id}:${L.material}:${L.hole ? `h${L.hole.x.toFixed(4)},${L.hole.y.toFixed(4)}` : ''}:${Array.from(L.poly).map((v) => v.toFixed(4)).join(',')}`).join('|')}`
         + `#${d ? `${d.ox.toFixed(4)},${d.oy.toFixed(4)},${d.width.toFixed(4)},${d.depth || 0},${d.plateHalf || 0}` : '-'}#${this.opts.whole}`;
       this.drawMesh(this.setMesh('armour', sig, (m) => this.buildArmour(m, world)), VP);
     }
@@ -14431,7 +14673,7 @@ const PRESETS = {
   },
   'hesh-scab': {
     name: 'HESH against thick plate',
-    note: 'No penetration at all: the scab comes off the inside face because the reflected tensile wave beats the armour, not because anything went through it.',
+    note: 'No penetration at all: the scab comes off the inside face because the reflected tensile wave beats the armour, not because anything went through it. The 2-D slice shows the scab (about 0.9 kg here); the 3-D lattice, at the spacings a phone can run, mostly dishes the plate and throws little or none.',
     projectile: { type: 'hesh', velocity: 730, standoff: 1.0 },
     scene: {
       layers: [{ material: 'rha', thickness: 0.075, slope: 0, height: 1.1, label: 'plate' }],
@@ -15065,20 +15307,20 @@ const PRESETS = {
   // for). A deck hit by a shell falling at 25 degrees is at 65 degrees.
   // =================================================================
   'iowa-belt': vehicle('Iowa — inclined internal belt, 307 mm Class A at 19°',
-    'The 307 mm Class A belt leans out at 19°. Fired on by the Yamato’s 46 cm shell at point blank. The ship’s 38 mm outer hull and the belt’s 22 mm backing are left out: a 46 cm shell needs a lattice several centimetres coarse, at which plates that thin would be a single row of nodes.',
+    'A 38 mm STS outer hull, then 0.6 m inboard the 307 mm Class A belt leaning out at 19°. Fired on by the Yamato’s 46 cm shell at point blank. The outer hull is too thin for the lattice a 46 cm shell needs, so the shell’s passage through it is computed in flight - including whether it strips the caps, which is what the outer hull was there for. The belt’s 22 mm backing is left out for the same reason.',
     '46cm-type91',
-    [L('kca', 307, -19, { label: 'belt (Class A)', height: 3.0 })],
+    [L('sts', 38, 0, { label: 'outer hull (STS)', height: 3.0 }), L('kca', 307, -19, { gap: 0.6, label: 'belt (Class A)', height: 3.0 })],
     [stowage('powder magazine', 2.6, -0.2, 1.6, 1.4)]),
   'iowa-turret-face': vehicle('Iowa — turret face, 432 mm Class B on 64 mm STS at 36°',
     'The thickest armour on the ship is homogeneous, not face-hardened: at this thickness a hard face cracked through rather than helping.',
     '46cm-type91',
     [L('sts', 496, 36, { label: 'face plate: 432 mm Class B + 64 mm STS backing', height: 2.6 })],
     [crew('gun crew', 2.0)]),
-  'iowa-deck': vehicle('Iowa — main armour deck under a plunging 16-inch shell',
-    'The main armour deck, 121 mm Class B on 32 mm STS (modelled as one 153 mm plate), struck by a shell falling at 25° (65° from the deck normal) at the reduced speed of a long-range hit. The 38 mm bomb deck above it is left out: at the lattice spacing a 16-inch shell needs it would be a single row of nodes.',
+  'iowa-deck': vehicle('Iowa — bomb deck and armour deck under a plunging 16-inch shell',
+    'A 38 mm bomb deck, 2.4 m of air, then the main armour deck: 121 mm Class B on 32 mm STS (one 153 mm plate here), struck by a shell falling at 25° (65° from the deck normal) at the reduced speed of a long-range hit. The bomb deck is too thin for the lattice a 16-inch shell needs, so its effect is computed in flight; the armour deck is simulated.',
     '16in-mk8',
-    [L('sts', 153, 65, { label: 'armour deck (Class B on STS)', height: 2.6 })],
-    [machinery('machinery space', 2.4, -0.2, 2.0, 1.6)], { velocity: 500 }),
+    [L('sts', 38, 65, { label: 'bomb deck (STS)', height: 2.6 }), L('sts', 153, 65, { gap: 2.4, label: 'armour deck (Class B on STS)', height: 2.6 })],
+    [machinery('machinery space', 4.9, -0.2, 2.0, 1.6)], { velocity: 500 }),
   'yamato-belt': vehicle('Yamato — main belt, 410 mm VH at 20°',
     'The belt of the largest battleship built. Fired on by the Iowa’s super-heavy shell at point blank; try it at a reduced striking velocity too.',
     '16in-mk8',

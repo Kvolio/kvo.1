@@ -325,6 +325,8 @@ export class Scene {
 
   resetDamage() {
     for (const m of this.modules) { m.integrity = 1; m.hits.length = 0; m.state = 'ok'; m.effect = null; m.peakHit = 0; }
+    // a sub-resolution plate perforated in flight (World.passThinPlate)
+    for (const L of this.layers) { L.passed = false; L.hole = null; }
   }
 
   toJSON() {

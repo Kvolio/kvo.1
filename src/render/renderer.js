@@ -34,6 +34,30 @@ const apheModels = new WeakMap();
  * These are a generic game illustration, never meshed or used as fuze data.
  * The body/cap silhouette and the full filler boundary still come from p.parts.
  */
+/** Keep the part of a polygon on the side nx*x + ny*y >= off. */
+export function keepSide(poly, nx, ny, off) {
+  const out = [];
+  const n = poly.length / 2;
+  for (let i = 0; i < n; i++) {
+    const x0 = poly[i * 2], y0 = poly[i * 2 + 1];
+    const j = (i + 1) % n, x1 = poly[j * 2], y1 = poly[j * 2 + 1];
+    const d0 = nx * x0 + ny * y0 - off, d1 = nx * x1 + ny * y1 - off;
+    if (d0 >= 0) out.push(x0, y0);
+    if ((d0 >= 0) !== (d1 >= 0)) { const t = d0 / (d0 - d1); out.push(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t); }
+  }
+  return out;
+}
+
+/** A plate perforated in flight, as the pieces either side of its hole. */
+export function holedPieces(L) {
+  const poly = Array.from(L.poly);
+  const h = L.hole;
+  if (!h) return [poly];
+  const [tx, ty] = L.tangent;
+  const c = tx * h.x + ty * h.y;
+  return [keepSide(poly, tx, ty, c + h.half), keepSide(poly, -tx, -ty, -(c - h.half))].filter((q) => q.length >= 6);
+}
+
 /** Out-of-plane centre of a shape primitive, for drawing order. */
 function primZ(q) {
   if (q.k === 'cap') return 0.5 * (q.a[2] + q.b[2]);
@@ -480,7 +504,11 @@ export class Renderer {
       this.corridorPath(dom, this.edgeMargin(dom), true);
       ctx.clip('evenodd');
     }
+    const passed = [];
     for (const L of world.scene.activeLayers()) {
+      // a plate perforated in flight was never meshed: drawn whole, with its
+      // hole, below - not with the simulated corridor cut out of it
+      if (L.passed) { passed.push(L); continue; }
       const lit = this.farFieldColour(L);
 
       // back face (extruded depth): the node surface's own dark copy is the
@@ -507,6 +535,19 @@ export class Renderer {
       }
     }
     ctx.restore();
+    for (const L of passed) {
+      const lit = this.farFieldColour(L);
+      for (const piece of holedPieces(L)) {
+        if (this.opts.extrude) {
+          ctx.save(); ctx.translate(ex, ey);
+          this.polyPath(piece); ctx.fillStyle = shade(lit, 0.5); ctx.fill();
+          ctx.restore();
+        }
+        this.polyPath(piece);
+        ctx.fillStyle = rgb(lit.map((v) => Math.round(v)));
+        ctx.fill();
+      }
+    }
   }
 
   /** Width, in metres, of the clamped rows at each lateral corridor edge. */
